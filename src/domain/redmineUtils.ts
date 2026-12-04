@@ -99,6 +99,38 @@ export function toDateString(date: Date | string | number): string {
   return `${year}-${month}-${day}`;
 }
 
+const MEETING_SUBJECT_PATTERN = /\b(meetings?|sync(?:[- ]?up)?|stand[- ]?up|huddle|call)\b/i;
+const EXTERNAL_MEETING_PATTERN = /\b(client|external)\b/i;
+const INTERNAL_MEETING_PATTERN = /\binternal\b/i;
+
+export function normalizeSpentOnDate(rawValue: unknown, fallbackDate: Date = new Date()): string {
+  const trimmed = String(rawValue ?? '').trim();
+  if (/^\d{4}-\d{2}-\d{2}$/.test(trimmed)) return trimmed;
+  const slashMatch = trimmed.match(/^(\d{2})\/(\d{2})\/(\d{4})$/);
+  if (slashMatch) {
+    const [, dd, mm, yyyy] = slashMatch;
+    return `${yyyy}-${mm}-${dd}`;
+  }
+  return toDateString(fallbackDate);
+}
+
+export function suggestTimeActivityId(
+  subject: string | null | undefined,
+  activities: Array<{ id: number; name: string }>
+): number | null {
+  if (!activities.length) return null;
+  const text = String(subject || '');
+  const findByPattern = (re: RegExp) => activities.find(a => re.test(String(a.name || '')));
+  if (MEETING_SUBJECT_PATTERN.test(text)) {
+    const preferClient = EXTERNAL_MEETING_PATTERN.test(text) && !INTERNAL_MEETING_PATTERN.test(text);
+    const hit = preferClient
+      ? findByPattern(/client.*meeting/i) || findByPattern(/internal.*meeting/i) || findByPattern(/meeting/i)
+      : findByPattern(/internal.*meeting/i) || findByPattern(/client.*meeting/i) || findByPattern(/meeting/i);
+    if (hit) return hit.id;
+  }
+  return (findByPattern(/^development$/i) || findByPattern(/development/i) || activities[0])?.id ?? null;
+}
+
 export function buildIssueDates(referenceDate: Date = new Date()) {
   const base = new Date(referenceDate);
   const startDate = new Date(base);

@@ -3,7 +3,7 @@ import { Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-nati
 import { DAILY_TARGET_HOURS, LOG_TIME_HOUR_CHIPS } from '../constants/config';
 import { RADII, SPACING } from '../constants/theme';
 import { useApp } from '../context/AppContext';
-import { toDateString } from '../domain/redmineUtils';
+import { normalizeSpentOnDate, suggestTimeActivityId, toDateString } from '../domain/redmineUtils';
 import { AiClient } from '../services/aiClient';
 import { SyncEngine } from '../services/syncEngine';
 import type { TimeActivity, TrackerNode } from '../types';
@@ -43,11 +43,11 @@ export function LogTimeModal({
 
   useEffect(() => {
     if (!visible) return;
-    setSelectedTaskId(initialTask?.id ?? tasks[0]?.id ?? null);
+    const targetTask = initialTask || tasks[0] || null;
+    setSelectedTaskId(targetTask?.id ?? null);
     setDateStr(initialDate || toDateString(new Date()));
     setHoursStr(initialHours || '');
-    const devAct = activities.find(a => a.name === 'Development') || activities[0];
-    setActivityId(devAct?.id ?? null);
+    setActivityId(suggestTimeActivityId(targetTask?.subject, activities));
     setContextNotes('');
     setComment('');
     setErrorMsg('');
@@ -55,6 +55,13 @@ export function LogTimeModal({
 
   const activeTask = tasks.find(t => t.id === selectedTaskId) || initialTask;
   const remainingToday = Math.max(0, Math.round((DAILY_TARGET_HOURS - todayHours) * 100) / 100);
+
+  const handleSelectTask = (nextId: number) => {
+    setSelectedTaskId(nextId);
+    const chosen = tasks.find(t => t.id === nextId);
+    const suggested = suggestTimeActivityId(chosen?.subject, activities);
+    if (suggested) setActivityId(suggested);
+  };
 
   const handleAiComment = async () => {
     if (!activeTask || !config) {
@@ -112,7 +119,7 @@ export function LogTimeModal({
           activity_id: activityId,
           activity_name: actName,
           comments: comment.trim() || contextNotes.trim() || activeTask.subject,
-          spent_on: dateStr || toDateString(new Date()),
+          spent_on: normalizeSpentOnDate(dateStr),
         },
         isOnline
       );
@@ -130,8 +137,10 @@ export function LogTimeModal({
     }
   };
 
+  if (!visible) return null;
+
   return (
-    <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
+    <Modal visible transparent animationType="slide" onRequestClose={onClose}>
       <Pressable style={styles.backdrop} onPress={onClose}>
         <Pressable style={[styles.sheet, { backgroundColor: palette.panel, borderColor: palette.borderStrong }]}>
           <View style={[styles.header, { borderBottomColor: palette.borderSubtle }]}>
@@ -154,7 +163,7 @@ export function LogTimeModal({
                   label: `#${t.id} · ${t.subject}`,
                   sub: `${t.tracker} · ${t.status || ''}`,
                 }))}
-                onChange={val => setSelectedTaskId(val)}
+                onChange={handleSelectTask}
               />
             )}
 
