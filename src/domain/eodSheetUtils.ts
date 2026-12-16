@@ -79,7 +79,7 @@ export function todayLikeFormat(rows: EodSheetRow[], dateCol: number, now = new 
   if (m) return `${pad(d)} ${m[2].length > 3 ? FULL_MONTHS[mo - 1] : SHORT_MONTHS[mo - 1]} ${y}`;
   m = /^([A-Za-z]+)[.]?[ ](\d{1,2}),?[ ](\d{4})$/.exec(last);
   if (m) return `${m[1].length > 3 ? FULL_MONTHS[mo - 1] : SHORT_MONTHS[mo - 1]} ${pad(d)}, ${y}`;
-  return `${y}-${pad(mo)}-${pad(d)}`;
+  return `${pad(d)}-${FULL_MONTHS[mo - 1]}-${y}`;
 }
 
 export function nextNoForDate(rows: EodSheetRow[], dateCol: number, noCol: number, dateValue: string): string {
