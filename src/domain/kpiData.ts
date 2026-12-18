@@ -29,19 +29,31 @@ export interface KpiSubDefinition {
   id: string;
   kpiId?: string;
   kpiName?: string;
+  weight?: number;
   name: string;
   guideline: string;
   notes: string[];
   rating: string;
+  contextHint?: string;
   example: string;
-  links: Array<'spentTime' | 'issuesByProject' | 'currentStatus' | 'tasks' | 'bugs'>;
+  links: Array<'spentTime' | 'issuesByProject' | 'currentStatus' | 'tasks' | 'bugs' | 'reportedBugs'>;
   evidenceHint?: string;
 }
 
 export interface KpiGroup {
   id: string;
   name: string;
+  weight: number;
   subs: KpiSubDefinition[];
+}
+
+export type KpiRoleId = 'frontend' | 'fullstack' | 'backend' | 'tester';
+
+export interface KpiRoleDefinition {
+  id: KpiRoleId;
+  label: string;
+  kpis: KpiGroup[];
+  comingSoon: boolean;
 }
 
 const ISSUE_COLUMNS = [
@@ -49,8 +61,32 @@ const ISSUE_COLUMNS = [
   'start_date', 'due_date', 'estimated_hours', 'spent_hours', 'parent',
 ];
 
+const KPI_CYCLE_START_DAY = 21;
+const KPI_CYCLE_END_DAY = 20;
+const DECEMBER_MONTH = 12;
+const JANUARY_MONTH = 1;
+const PAD_WIDTH = 2;
+
+const DIR_CRITICAL_THRESHOLD = 5;
+const DIR_HIGH_THRESHOLD = 2;
+const DIR_MEDIUM_THRESHOLD = 1;
+const DIR_RATING_CRITICAL = 0;
+const DIR_RATING_HIGH = 1;
+const DIR_RATING_MEDIUM = 2;
+const DIR_RATING_BOUNDARY = 3;
+const DIR_RATING_EXCELLENT = 4;
+const DIR_PERCENT_STEP = 25;
+
+const ROUND_PRECISION = 100;
+const PERCENT_SCALE = 100;
+const PERCENT_ROUND_SCALE = 10000;
+const SUBJECT_PREVIEW_LIMIT = 6;
+const TASK_TRACKER_ID = '2';
+const BUG_TRACKER_ID = '1';
+const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+
 function pad(n: number): string {
-  return String(n).padStart(2, '0');
+  return String(n).padStart(PAD_WIDTH, '0');
 }
 
 function ymd(y: number, m: number, d: number): string {
@@ -61,9 +97,23 @@ export function defaultKpiPeriod(today = new Date()): { start: string; end: stri
   const y = today.getFullYear();
   const m = today.getMonth() + 1;
   const d = today.getDate();
-  const start = d >= 21 ? { y, m } : m === 1 ? { y: y - 1, m: 12 } : { y, m: m - 1 };
-  const end = start.m === 12 ? { y: start.y + 1, m: 1 } : { y: start.y, m: start.m + 1 };
-  return { start: ymd(start.y, start.m, 21), end: ymd(end.y, end.m, 20) };
+  const start = d >= KPI_CYCLE_START_DAY
+    ? { y, m }
+    : m === JANUARY_MONTH ? { y: y - 1, m: DECEMBER_MONTH } : { y, m: m - 1 };
+  const end = start.m === DECEMBER_MONTH
+    ? { y: start.y + 1, m: JANUARY_MONTH }
+    : { y: start.y, m: start.m + 1 };
+  return {
+    start: ymd(start.y, start.m, KPI_CYCLE_START_DAY),
+    end: ymd(end.y, end.m, KPI_CYCLE_END_DAY),
+  };
+}
+
+export function normalizeKpiPeriod(start?: string, end?: string, today = new Date()): { start: string; end: string } {
+  if (!ISO_DATE_RE.test(start || '') || !ISO_DATE_RE.test(end || '') || (start as string) > (end as string)) {
+    return defaultKpiPeriod(today);
+  }
+  return { start: start as string, end: end as string };
 }
 
 function query(pairs: Array<[string, string]>): string {
@@ -86,11 +136,14 @@ function assigneeFilter(ctx: KpiContext): Array<[string, string]> {
 }
 
 function dateFilter(field: string, ctx: KpiContext): Array<[string, string]> {
-  return [['f[]', field], [`op[${field}]`, '><'], [`v[${field}][]`, ctx.start], [`v[${field}][]`, ctx.end]];
+  const [from, to] = ctx.start && ctx.end && ctx.start > ctx.end
+    ? [ctx.end, ctx.start]
+    : [ctx.start, ctx.end];
+  return [['f[]', field], [`op[${field}]`, '><'], [`v[${field}][]`, from], [`v[${field}][]`, to]];
 }
 
 export const KPI_LINKS: Record<
-  'spentTime' | 'issuesByProject' | 'currentStatus' | 'tasks' | 'bugs',
+  'spentTime' | 'issuesByProject' | 'currentStatus' | 'tasks' | 'bugs' | 'reportedBugs',
   (ctx: KpiContext, trackerBase?: string) => { label: string; url: string }
 > = {
   spentTime: (ctx, base = DEFAULT_REDMINE_URL) => ({
@@ -122,7 +175,7 @@ export const KPI_LINKS: Record<
     url: issuesUrl(ctx, [
       ['utf8', '✓'], ['set_filter', '1'], ['sort', 'priority'],
       ...assigneeFilter(ctx), ...dateFilter('start_date', ctx),
-      ['f[]', 'tracker_id'], ['op[tracker_id]', '='], ['v[tracker_id][]', '2'],
+      ['f[]', 'tracker_id'], ['op[tracker_id]', '='], ['v[tracker_id][]', TASK_TRACKER_ID],
       ['group_by', 'status'], ...columns(), ['t[]', 'estimated_hours'], ['t[]', 'spent_hours'],
     ], base),
   }),
@@ -132,7 +185,17 @@ export const KPI_LINKS: Record<
       ['utf8', '✓'], ['set_filter', '1'], ['sort', 'tracker,parent:desc,start_date'],
       ['f[]', 'cf_22'], ['op[cf_22]', '='], ['v[cf_22][]', ctx.userId || 'me'],
       ...dateFilter('created_on', ctx),
-      ['f[]', 'tracker_id'], ['op[tracker_id]', '='], ['v[tracker_id][]', '1'],
+      ['f[]', 'tracker_id'], ['op[tracker_id]', '='], ['v[tracker_id][]', BUG_TRACKER_ID],
+      ['group_by', 'project'], ...columns(), ['t[]', 'estimated_hours'], ['t[]', 'spent_hours'],
+    ], base),
+  }),
+  reportedBugs: (ctx, base = DEFAULT_REDMINE_URL) => ({
+    label: 'Bugs reported by you',
+    url: issuesUrl(ctx, [
+      ['utf8', '✓'], ['set_filter', '1'], ['sort', 'tracker,parent:desc,start_date'],
+      ['f[]', 'author_id'], ['op[author_id]', '='], ['v[author_id][]', ctx.userId || 'me'],
+      ...dateFilter('created_on', ctx),
+      ['f[]', 'tracker_id'], ['op[tracker_id]', '='], ['v[tracker_id][]', BUG_TRACKER_ID],
       ['group_by', 'project'], ...columns(), ['t[]', 'estimated_hours'], ['t[]', 'spent_hours'],
     ], base),
   }),
@@ -141,156 +204,282 @@ export const KPI_LINKS: Record<
 export function dirRating(defects: number, tasks: number): { dir: number; rating: number; percent: number } | null {
   if (!(defects >= 0) || !(tasks > 0)) return null;
   const dir = defects / tasks;
-  const rating = dir >= 5 ? 0 : dir > 2 ? 1 : dir > 1 ? 2 : dir === 1 ? 3 : 4;
-  return { dir, rating, percent: rating * 25 };
+  const rating = dir >= DIR_CRITICAL_THRESHOLD ? DIR_RATING_CRITICAL
+    : dir > DIR_HIGH_THRESHOLD ? DIR_RATING_HIGH
+      : dir > DIR_MEDIUM_THRESHOLD ? DIR_RATING_MEDIUM
+        : dir === DIR_MEDIUM_THRESHOLD ? DIR_RATING_BOUNDARY
+          : DIR_RATING_EXCELLENT;
+  return { dir, rating, percent: rating * DIR_PERCENT_STEP };
 }
 
 export function standardsRating(followed: number, total: number): { ratio: number; percent: number } | null {
   if (!(followed >= 0) || !(total > 0) || followed > total) return null;
-  return { ratio: followed / total, percent: Math.round((followed / total) * 10000) / 100 };
+  return {
+    ratio: followed / total,
+    percent: Math.round((followed / total) * PERCENT_ROUND_SCALE) / PERCENT_SCALE,
+  };
 }
 
-const fmt = (n: number) => String(Math.round(n * 100) / 100);
+const fmt = (n: number) => String(Math.round(n * ROUND_PRECISION) / ROUND_PRECISION);
 
-export const KPIS: KpiGroup[] = [
-  {
-    id: '1',
-    name: 'Technical and Delivery Excellence',
-    subs: [
-      {
-        id: '1.1',
-        name: "Follow Tekdi's OR any well known coding standards / guidelines",
-        guideline: "Follow Tekdi's OR any well known coding standards/guidelines for all languages / technologies / frameworks team use as suggested by Project's Tech Lead.",
-        notes: ['(Total no. of coding standards followed in project) VS (Total no. of languages / technologies / frameworks used in project).'],
-        rating: 'Standards followed ÷ technologies used × 100 (out of 100).',
-        example: 'Yes following all, Technologies/Frameworks Used (Frontend): TypeScript / JavaScript (ESLint & Prettier), React (Hooks & component architecture).',
-        links: [],
-        evidenceHint: 'Link to your standards / rules (e.g. repo .agents/rules folder).',
-      },
-      {
-        id: '1.2',
-        name: 'Make use of AI tools and Productivity tools proactively',
-        guideline: 'Make use of AI tools (for coding, documentation, testing or for any other purposes) and Productivity tools (such as linter, formatter or for any other purposes) proactively.',
-        notes: ['TQA Rating can be used for productivity tools usage.'],
-        rating: 'Depends on which suggested tools were used.',
-        example: '1. AI Tools: Claude Code & Gemini for pair programming.\n2. Coding & Productivity Tools: ESLint, Prettier, Vitest, Husky pre-commit hooks.',
-        links: [],
-      },
-      {
-        id: '1.3',
-        name: 'Work completed in given / estimated time',
-        guideline: 'Work completed in given / estimated time (Plan Target date Vs Actual end date variance to be negligible for the given tasks).',
-        notes: ['Subjective to PM/TL/KPI reviewer.'],
-        rating: 'Subjective to PM/TL/KPI reviewer — auto-populated from Redmine.',
-        example: 'Spent time by activity <link 1>\nWork completed in given / estimated time <link 2>',
-        links: ['spentTime', 'issuesByProject'],
-      },
-    ],
-  },
+const SHARED_RETENTION_KRA: KpiGroup = {
+  id: '1',
+  name: 'Retention',
+  weight: 30,
+  subs: [
+    {
+      id: '1.1',
+      name: 'Delivery Predictability',
+      guideline: 'Valid commitments delivered as committed, as defined in the company framework.',
+      notes: ['Subjective to PM/TL/KPI reviewer based on planned vs actual delivery dates, time logs, and Redmine issue hygiene.'],
+      rating: 'Weight 30% · Subjective to PM/TL/KPI reviewer — auto-populated from Redmine.',
+      contextHint: 'Valid commitments delivered on time, hours logged & Redmine tracker hygiene',
+      example: 'Delivered 14 of 15 valid sprint commitments on or before target due dates within estimated hours. All Redmine issues updated with target version, status, user stories, and acceptance criteria.',
+      links: ['spentTime', 'issuesByProject', 'currentStatus', 'tasks'],
+    },
+  ],
+};
+
+const SHARED_AI_KRA: KpiGroup = {
+  id: '5',
+  name: 'Common AI Contribution',
+  weight: 10,
+  subs: [
+    {
+      id: '5.1',
+      name: 'Common AI Contribution',
+      guideline: 'Reusable AI contributions at project or company level — custom AI skills, agent rules, prompt libraries, automation workflows, or internal AI demos/trainings.',
+      notes: ['1 or more reusable AI contributions / demos -> rating 10 out of 10; 0 -> rating 0.'],
+      rating: 'Weight 10% · >= 1 reusable AI contribution / demo -> 10 / 10; none -> 0 / 10.',
+      contextHint: 'Reusable AI skills, agent rules, prompts, automations or AI demos shared',
+      example: 'Contributed shared .agents/rules PR review skills and conducted an internal AI workflow demo for teammates.',
+      links: [],
+    },
+  ],
+};
+
+const FRONTEND_KPIS: KpiGroup[] = [
+  SHARED_RETENTION_KRA,
   {
     id: '2',
-    name: 'Operational Excellence',
+    name: 'Quality NPS',
+    weight: 30,
     subs: [
       {
         id: '2.1',
-        name: 'Keep all issues in PMS tracker / Jira updated with assignee, target version and status',
-        guideline: 'Keep all issues in PMS tracker / Jira updated with assignee, target version and status.',
-        notes: ['Subjective to PM/TL/KPI reviewer based on data from tracker usage for given month.'],
-        rating: 'Auto-populated from Redmine issue hygiene stats.',
-        example: 'Per Project link of current Status of issues assigned to you <link>',
-        links: ['currentStatus'],
-      },
-      {
-        id: '2.2',
-        name: 'Write user story, steps of implementation and acceptance criteria for all tasks / stories',
-        guideline: 'Write user story, steps of implementation and acceptance criteria for all tasks / stories in PMS tracker / Jira.',
-        notes: ['Subjective to PM/TL/KPI reviewer based on data from tracker usage for given month.'],
-        rating: 'Auto-populated from Redmine task descriptions.',
-        example: 'All tasks have been updated with user stories. <link>',
-        links: ['tasks'],
+        name: 'UI Quality and Defect Prevention',
+        guideline: 'Attributable defects by severity; match to approved design; responsive, cross-browser and accessibility checks; Lighthouse performance score.',
+        notes: ['If DIR >= 5 -> 0 (0%); >2 and <5 -> 1 (25%); >1 and <=2 -> 2 (50%); =1 -> 3 (75%); <1 -> 4 (100%).'],
+        rating: 'Weight 30% · DIR -> rating 0-4 -> OKR % (0/25/50/75/100) + design, responsive, a11y & Lighthouse checks.',
+        contextHint: 'Attributable defects by severity, Figma design match, responsive/a11y checks & Lighthouse score',
+        example: 'DIR 0.14 (5 bugs / 35 tasks -> Rating 4, 100%; 0 Critical, 0 High, 2 Medium, 3 Low). Verified Figma parity, responsive/cross-browser/a11y checks, and Lighthouse > 85%.',
+        links: ['tasks', 'bugs'],
+        evidenceHint: 'Link to Figma parity notes, .agents/rules, or Lighthouse/accessibility report.',
       },
     ],
   },
   {
     id: '3',
-    name: 'Quality Excellence',
+    name: 'Customer NPS',
+    weight: 20,
     subs: [
       {
         id: '3.1',
-        name: 'Ensure to have code unit tested to have low defect Injection rate (DIR)',
-        guideline: 'DIR = (Number of defects introduced / Total number of issues worked on). It should be under < 1.',
-        notes: ['If DIR >= 5 -> 0 (0%); >2 and <5 -> 1 (25%); >1 and <=2 -> 2 (50%); =1 -> 3 (75%); <1 -> 4 (100%).'],
-        rating: 'DIR -> rating 0-4 -> OKR % (0/25/50/75/100). Auto-calculated.',
-        example: '(DIR 0.14 = 5 bugs / 35 tasks)',
-        links: ['tasks', 'bugs'],
-      },
-      {
-        id: '3.2',
-        name: 'Ensure to have no obvious performance issues in code / queries written as per set metric',
-        guideline: 'Ensure to have no obvious performance issues in code / queries written as per set metric.',
-        notes: ['As per metric set for given project by TL (e.g. Lighthouse > 75%, API < 1s).'],
-        rating: 'Subjective / per project metric set by TL.',
-        example: 'Optimization Implementations:\n- Route-Level Code Splitting\n- Client-side Caching\n- Table virtualization',
+        name: 'User and Customer Experience',
+        guideline: 'Usability feedback from customer testing; turnaround on UI feedback rounds.',
+        notes: ['Subjective to PM/TL/KPI reviewer based on customer/UAT usability feedback, UI feedback turnaround speed, client demos, and communication SLA.'],
+        rating: 'Weight 20% · Subjective to PM/TL/KPI reviewer.',
+        contextHint: 'Usability feedback from customer testing & turnaround on UI feedback rounds',
+        example: 'Addressed customer testing usability feedback across 2 UAT rounds with < 24h UI turnaround; represented team in weekly client demos.',
         links: [],
       },
     ],
   },
   {
     id: '4',
-    name: 'Customer Satisfaction / Internal Communications',
+    name: 'Profitability (effort)',
+    weight: 10,
     subs: [
       {
         id: '4.1',
-        name: 'Replies to client emails / chats as per support SLA (OR / AND) Representing team during client calls / demos',
-        guideline: 'Replies to client emails / chats as per support SLA (OR / AND) Representing team during client calls / demos.',
-        notes: ['Subjective to PM/TL/KPI reviewer.'],
-        rating: 'Subjective to PM/TL/KPI reviewer.',
-        example: 'Represented the team in weekly client calls and replied within SLA.',
+        name: 'Reusable Components and Improvement',
+        guideline: 'Components added to the shared UI library or design system; productivity gained with AI tools; knowledge sharing.',
+        notes: ['Evaluated by TL/PM based on shared UI library/design system contributions, measurable AI productivity gains, and knowledge sharing across the team.'],
+        rating: 'Weight 10% · Subjective to TL/PM reviewer.',
+        contextHint: 'Shared UI library/design system components, AI productivity gains & knowledge sharing',
+        example: 'Added DataTable and FilterBar to the shared UI library, used AI tools to cut build effort by ~30%, and shared React/ESLint patterns with teammates.',
         links: [],
       },
+    ],
+  },
+  SHARED_AI_KRA,
+];
+
+const FULLSTACK_KPIS: KpiGroup[] = [
+  SHARED_RETENTION_KRA,
+  {
+    id: '2',
+    name: 'Quality NPS',
+    weight: 30,
+    subs: [
       {
-        id: '4.2',
-        name: 'Following communication standards',
-        guideline: "Following communication standards — on time attendance of a meeting, status reporting, immediate supervisor's whereabouts, following hybrid culture set by the team.",
-        notes: ['Subjective to PM/TL/KPI reviewer.'],
-        rating: 'Subjective to PM/TL/KPI reviewer.',
-        example: 'Attended meetings on time, posted daily status updates.',
+        id: '2.1',
+        name: 'Code and API Quality',
+        guideline: 'Code and API quality standards followed across frontend and backend, unit/integration test coverage, low defect injection rate (DIR < 1), and attributable defects by severity.',
+        notes: ['If DIR >= 5 -> 0 (0%); >2 and <5 -> 1 (25%); >1 and <=2 -> 2 (50%); =1 -> 3 (75%); <1 -> 4 (100%).'],
+        rating: 'Weight 30% · DIR -> rating 0-4 -> OKR % (0/25/50/75/100) + code/API quality standards.',
+        contextHint: 'Code & API quality checks, unit/integration tests, security/schema validation & DIR stats',
+        example: 'DIR 0.14 (5 bugs / 35 tasks -> Rating 4, 100%). Followed TypeScript, ESLint/Prettier, layered service architecture, schema validation, and unit/API tests.',
+        links: ['tasks', 'bugs'],
+        evidenceHint: 'Link to .agents/rules, API test reports, or PR quality checks.',
+      },
+    ],
+  },
+  {
+    id: '3',
+    name: 'Retention, Customer NPS',
+    weight: 20,
+    subs: [
+      {
+        id: '3.1',
+        name: 'Production Reliability and Support',
+        guideline: 'API response times vs agreed targets; production incidents caused by their code; support tickets resolved within SLA.',
+        notes: ['Subjective to PM/TL/KPI reviewer based on API latency targets, production incident impact, and SLA support resolution.'],
+        rating: 'Weight 20% · Subjective to PM/TL/KPI reviewer.',
+        contextHint: 'API response times vs agreed targets, production incidents caused & support tickets resolved within SLA',
+        example: 'Maintained API p95 response times under agreed target (< 300ms); zero production incidents caused; resolved 6/6 support tickets within SLA.',
         links: [],
       },
     ],
   },
   {
-    id: '5',
-    name: 'Learning & Development',
+    id: '4',
+    name: 'Profitability (effort)',
+    weight: 10,
     subs: [
       {
-        id: '5.1',
-        name: 'Contribution to project / Tekdi level common code',
-        guideline: 'Contribution to project / Tekdi level common code, courses, blogs, trainings, or external course completion.',
-        notes: ['1 or more contributions -> rating 10 out of 10; 0 -> rating 0.'],
-        rating: '>= 1 contribution -> 10 / 10; none -> 0 / 10.',
-        example: 'Shared AI skills and review rules with project team members.',
+        id: '4.1',
+        name: 'Continuous Improvement',
+        guideline: 'Automation, reusable services and knowledge sharing, as defined in the company framework.',
+        notes: ['Evaluated by TL/PM based on workflow/build automation, reusable backend/frontend services, and knowledge sharing across the team.'],
+        rating: 'Weight 10% · Subjective to TL/PM reviewer.',
+        contextHint: 'Automation, reusable services & knowledge sharing',
+        example: 'Automated PR/tracker sync workflows, extracted shared backend service helpers and query hooks, and conducted team architecture walkthroughs.',
         links: [],
       },
     ],
   },
+  SHARED_AI_KRA,
 ];
 
+const TESTER_KPIS: KpiGroup[] = [
+  {
+    id: '1',
+    name: 'Quality NPS, Customer NPS',
+    weight: 35,
+    subs: [
+      {
+        id: '1.1',
+        name: 'Defect Leakage Prevention',
+        guideline: 'Share of valid defects caught in QA rather than in UAT or production, weighted by severity.',
+        notes: ['Track valid bugs caught in QA vs bugs leaked to UAT/Production, grouped by severity.'],
+        rating: 'Weight 35% · Subjective to QA Lead/PM reviewer — weighted by defect severity.',
+        contextHint: 'Valid defects caught in QA vs UAT/prod escapes, weighted by severity',
+        example: 'Caught 28 valid defects in QA (2 Critical, 6 High, 14 Medium, 6 Low) vs 1 Low UAT issue and 0 production defects.',
+        links: ['reportedBugs'],
+      },
+    ],
+  },
+  {
+    id: '2',
+    name: 'Quality NPS',
+    weight: 25,
+    subs: [
+      {
+        id: '2.1',
+        name: 'Test Coverage and Release Readiness',
+        guideline: 'Acceptance criteria covered by test cases; test plans ready before development completes; regression run before every release.',
+        notes: ['Verify 100% AC test-case mapping, pre-dev-freeze test plans, and pre-release regression execution.'],
+        rating: 'Weight 25% · Subjective to QA Lead/PM reviewer.',
+        contextHint: 'AC test-case coverage %, pre-dev test plans & pre-release regression runs',
+        example: '100% AC covered with test cases; test plans signed off prior to dev freeze; full regression executed before each release.',
+        links: [],
+      },
+    ],
+  },
+  {
+    id: '3',
+    name: 'Retention',
+    weight: 15,
+    subs: [
+      {
+        id: '3.1',
+        name: 'Test Cycle Predictability',
+        guideline: 'QA cycles and release sign-offs completed within the sprint plan.',
+        notes: ['Track on-time QA cycle execution and release sign-offs within sprint timelines.'],
+        rating: 'Weight 15% · Subjective to QA Lead/PM reviewer.',
+        contextHint: 'QA cycles & release sign-offs completed on schedule within sprint plan',
+        example: 'Completed all 4 planned QA cycles and 2 release sign-offs within sprint plan.',
+        links: ['spentTime', 'currentStatus'],
+      },
+    ],
+  },
+  {
+    id: '4',
+    name: 'Profitability (effort)',
+    weight: 15,
+    subs: [
+      {
+        id: '4.1',
+        name: 'Automation and Efficiency',
+        guideline: '% of regression suite automated; regression cycle time; quality of defect reports (reproducible, correctly classified).',
+        notes: ['Track regression automation %, cycle-time reduction, and defect report quality.'],
+        rating: 'Weight 15% · Subjective to QA Lead/PM reviewer.',
+        contextHint: 'Regression automation %, cycle time improvement & defect report quality',
+        example: 'Automated 65% of regression suite, cut cycle time from 6h to 2.5h, and logged 100% reproducible defect reports.',
+        links: ['reportedBugs'],
+      },
+    ],
+  },
+  SHARED_AI_KRA,
+];
+
+export const KPI_ROLES: KpiRoleDefinition[] = [
+  { id: 'frontend', label: 'Frontend Developer', kpis: FRONTEND_KPIS, comingSoon: false },
+  { id: 'fullstack', label: 'Full Stack Developer', kpis: FULLSTACK_KPIS, comingSoon: false },
+  { id: 'backend', label: 'Backend Developer', kpis: [], comingSoon: true },
+  { id: 'tester', label: 'Tester', kpis: TESTER_KPIS, comingSoon: false },
+];
+
+export function getKpiRole(roleId?: string): KpiRoleDefinition {
+  return KPI_ROLES.find(r => r.id === roleId) || KPI_ROLES[0];
+}
+
+export function getKpisForRole(roleId: KpiRoleId = 'frontend'): KpiGroup[] {
+  return getKpiRole(roleId).kpis;
+}
+
+export function getKpiContextHint(sub: KpiSubDefinition): string {
+  return sub.contextHint || KPI_CONTEXT_HINTS[sub.id] || sub.guideline;
+}
+
+export const KPIS: KpiGroup[] = FRONTEND_KPIS;
+
 export const KPI_SUBS: KpiSubDefinition[] = KPIS.flatMap(k =>
-  k.subs.map(s => ({ ...s, kpiId: k.id, kpiName: k.name }))
+  k.subs.map(s => ({ ...s, kpiId: k.id, kpiName: k.name, weight: k.weight }))
 );
 
 export const KPI_CONTEXT_HINTS: Record<string, string> = {
-  '1.1': 'Technologies/frameworks and the standards you followed',
-  '1.2': 'AI and productivity tools you used and for what',
-  '3.2': 'Performance optimizations you did (and results, if measured)',
-  '4.1': 'Client calls / replies / demos you handled',
-  '4.2': 'How you followed communication standards',
-  '5.1': 'Learning / training / contribution you made',
+  '1.1': 'Valid commitments delivered on time, hours logged & Redmine tracker hygiene',
+  '2.1': 'Attributable defects by severity, Figma design match, responsive/a11y checks & Lighthouse score',
+  '3.1': 'Usability feedback from customer testing & turnaround on UI feedback rounds',
+  '4.1': 'Shared UI library/design system components, AI productivity gains & knowledge sharing',
+  '5.1': 'Reusable AI skills, agent rules, prompts, automations or AI demos shared',
 };
 
-export function kpiNeedsContext(id: string): boolean {
-  return Boolean(KPI_CONTEXT_HINTS[id]);
+export function kpiNeedsContext(id: string, roleId: KpiRoleId = 'frontend'): boolean {
+  if (roleId === 'tester') return true;
+  return id === '3.1' || id === '4.1' || id === '5.1';
 }
 
 export function entryLinks(
@@ -300,7 +489,7 @@ export function entryLinks(
   trackerBase = DEFAULT_REDMINE_URL
 ): Array<{ label: string; url: string }> {
   const prs =
-    sub.id === '1.3' && stats
+    sub.id === '1.1' && sub.name === 'Delivery Predictability' && stats
       ? (stats.prs || []).map(p => ({ label: `PR: ${p.subject || p.url}`, url: p.url }))
       : [];
   return sub.links.map(k => KPI_LINKS[k](ctx, trackerBase)).concat(prs);
@@ -314,7 +503,7 @@ export function factsForKpi(stats: KpiStats | null): string {
   if (!stats) return '';
   return (
     `${stats.issues} issues (${stats.tasks} tasks) in period, ${stats.closed} closed, ${stats.hours} hours logged` +
-    (stats.subjects?.length ? `; task titles: ${stats.subjects.slice(0, 6).join(' | ')}` : '')
+    (stats.subjects?.length ? `; task titles: ${stats.subjects.slice(0, SUBJECT_PREVIEW_LIMIT).join(' | ')}` : '')
   );
 }
 
@@ -322,14 +511,15 @@ export function buildTrackerKpiEntry(
   sub: KpiSubDefinition,
   ctx: KpiContext,
   stats: KpiStats | null,
-  trackerBase = DEFAULT_REDMINE_URL
+  trackerBase = DEFAULT_REDMINE_URL,
+  roleId: KpiRoleId = 'frontend'
 ): { comment: string; linksText: string; notes: string; rating: string } | null {
-  if (!stats) return null;
+  if (!stats || roleId === 'tester') return null;
   const lt = linksText(entryLinks(sub, ctx, stats, trackerBase));
   const period = sub.links.length ? `Tracker period: ${ctx.start} to ${ctx.end}` : '';
 
   switch (sub.id) {
-    case '1.3': {
+    case '1.1': {
       const parts = [`Worked on ${stats.issues} issue(s) in this period (${stats.tasks} tasks); ${stats.closed} closed`];
       if (stats.closedWithDueDate) {
         parts.push(`${stats.closedOnTime} of ${stats.closedWithDueDate} closed issues with a due date were closed on or before it`);
@@ -337,24 +527,13 @@ export function buildTrackerKpiEntry(
       parts.push(`${stats.hours} hours logged`);
       const acts = Object.entries(stats.activities || {}).map(([n, h]) => `${n} ${h}h`).join(', ');
       const comment = parts.join('; ') + '.' + (acts ? ` Time by activity: ${acts}.` : '');
-      return { comment, linksText: lt, notes: period, rating: '' };
+      const descPart = stats.tasks
+        ? `${stats.tasksWithDescription} of ${stats.tasks} tasks have description / acceptance criteria`
+        : '0 tasks in period';
+      const hygiene = `Tracker hygiene: ${stats.withTargetVersion} of ${stats.issues} issues have a target version set; ${descPart}; all carry assignee and status.`;
+      return { comment, linksText: lt, notes: [hygiene, period].filter(Boolean).join('\n'), rating: '' };
     }
-    case '2.1':
-      return {
-        comment: `${stats.withTargetVersion} of ${stats.issues} issues assigned to me have a target version set; all carry assignee and status in the tracker.`,
-        linksText: lt,
-        notes: period,
-        rating: '',
-      };
-    case '2.2':
-      if (!stats.tasks) return null;
-      return {
-        comment: `${stats.tasksWithDescription} of ${stats.tasks} tasks have a description (user story / implementation steps / acceptance criteria) in the tracker.`,
-        linksText: lt,
-        notes: period,
-        rating: '',
-      };
-    case '3.1': {
+    case '2.1': {
       if (!stats.tasks) return null;
       const r = dirRating(stats.bugs, stats.tasks);
       if (!r) return null;
@@ -374,7 +553,8 @@ export function formatCompleteKpiText(
   sub: KpiSubDefinition,
   entry: { comment: string; linksText: string; notes: string; rating: string }
 ): string {
-  const out = [`${sub.id} ${sub.name}`, '', entry.comment.trim()];
+  const weightTag = sub.weight ? ` (${sub.weight}%)` : '';
+  const out = [`${sub.id} ${sub.name}${weightTag}`, '', entry.comment.trim()];
   const lt = entry.linksText.trim();
   const nt = entry.notes.trim();
   const rt = entry.rating.trim();

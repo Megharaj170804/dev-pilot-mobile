@@ -82,7 +82,7 @@ const FEATURES: FeatureGuide[] = [
     route: "/kpi-comments",
     icon: "ribbon-outline",
     summary:
-      "Monthly (21st -> 20th) Redmine KPI builder with automated metrics (1.3, 2.1, 2.2, 3.1 DIR), filtered tracker links, and 1-line context AI / local note drafting.",
+      "Monthly (21st -> 20th) Redmine KPI builder aligned with the 5 Keka KRAs (1.1 Delivery Predictability, 2.1 UI Quality & DIR), filtered tracker links, and 1-line context AI note drafting.",
     offlineNote:
       "Computes KPIs from cached SQLite issues & time logs and saves drafts locally.",
   },
