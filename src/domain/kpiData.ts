@@ -84,6 +84,13 @@ const SUBJECT_PREVIEW_LIMIT = 6;
 const TASK_TRACKER_ID = '2';
 const BUG_TRACKER_ID = '1';
 const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+const PLACEHOLDER_NOTE_RE = /^(?:n\s*\/?\s*a|none|nil|null|nothing|same|done|ok|100%?|-+|\.+)$/i;
+
+export const KPI_COMMENT_RULE = 'State concrete deliverables and verifiable evidence justifying your self-rating % — marking NA with 100% cannot be validated by the reviewer.';
+
+export function isPlaceholderKpiNote(text: string): boolean {
+  return PLACEHOLDER_NOTE_RE.test(String(text || '').trim());
+}
 
 function pad(n: number): string {
   return String(n).padStart(PAD_WIDTH, '0');
@@ -234,7 +241,7 @@ const SHARED_RETENTION_KRA: KpiGroup = {
       notes: ['Subjective to PM/TL/KPI reviewer based on planned vs actual delivery dates, time logs, and Redmine issue hygiene.'],
       rating: 'Weight 30% · Subjective to PM/TL/KPI reviewer — auto-populated from Redmine.',
       contextHint: 'Valid commitments delivered on time, hours logged & Redmine tracker hygiene',
-      example: 'Delivered 14 of 15 valid sprint commitments on or before target due dates within estimated hours. All Redmine issues updated with target version, status, user stories, and acceptance criteria.',
+      example: 'Self Rating: 95% — Delivered 14 of 15 valid sprint commitments on or before target due dates within estimated hours (1 shifted by 1 day, communicated early). All Redmine issues carry assignee, target version, status, user stories, and acceptance criteria.',
       links: ['spentTime', 'issuesByProject', 'currentStatus', 'tasks'],
     },
   ],
@@ -248,11 +255,11 @@ const SHARED_AI_KRA: KpiGroup = {
     {
       id: '5.1',
       name: 'Common AI Contribution',
-      guideline: 'Reusable AI contributions at project or company level — custom AI skills, agent rules, prompt libraries, automation workflows, or internal AI demos/trainings.',
-      notes: ['1 or more reusable AI contributions / demos -> rating 10 out of 10; 0 -> rating 0.'],
-      rating: 'Weight 10% · >= 1 reusable AI contribution / demo -> 10 / 10; none -> 0 / 10.',
-      contextHint: 'Reusable AI skills, agent rules, prompts, automations or AI demos shared',
-      example: 'Contributed shared .agents/rules PR review skills and conducted an internal AI workflow demo for teammates.',
+      guideline: 'Reusable AI contributions at project or company level (custom AI skills, agent rules, prompt libraries, automation workflows, internal AI demos/trainings) OR completing AI programmes/certifications and applying those learnings in project workflows.',
+      notes: ['1 or more AI contributions / demos / completed AI programmes -> rating 10 out of 10; 0 -> rating 0%.'],
+      rating: 'Weight 10% · >= 1 AI contribution / demo / programme -> 10 / 10; none -> 0 / 10.',
+      contextHint: 'AI skills, rules, automations, demos shared, or AI programmes/courses completed',
+      example: 'Contributed shared .agents/rules PR review skills and conducted an internal AI workflow demo for teammates (links attached).',
       links: [],
     },
   ],
@@ -272,7 +279,7 @@ const FRONTEND_KPIS: KpiGroup[] = [
         notes: ['If DIR >= 5 -> 0 (0%); >2 and <5 -> 1 (25%); >1 and <=2 -> 2 (50%); =1 -> 3 (75%); <1 -> 4 (100%).'],
         rating: 'Weight 30% · DIR -> rating 0-4 -> OKR % (0/25/50/75/100) + design, responsive, a11y & Lighthouse checks.',
         contextHint: 'Attributable defects by severity, Figma design match, responsive/a11y checks & Lighthouse score',
-        example: 'DIR 0.14 (5 bugs / 35 tasks -> Rating 4, 100%; 0 Critical, 0 High, 2 Medium, 3 Low). Verified Figma parity, responsive/cross-browser/a11y checks, and Lighthouse > 85%.',
+        example: 'Self Rating: 100% (DIR 0.14 = 5 bugs / 35 tasks -> Rating 4; 0 Critical, 0 High, 2 Medium, 3 Low) — Verified Figma parity, responsive/cross-browser/a11y checks, and Lighthouse > 85%.',
         links: ['tasks', 'bugs'],
         evidenceHint: 'Link to Figma parity notes, .agents/rules, or Lighthouse/accessibility report.',
       },
@@ -290,7 +297,7 @@ const FRONTEND_KPIS: KpiGroup[] = [
         notes: ['Subjective to PM/TL/KPI reviewer based on customer/UAT usability feedback, UI feedback turnaround speed, client demos, and communication SLA.'],
         rating: 'Weight 20% · Subjective to PM/TL/KPI reviewer.',
         contextHint: 'Usability feedback from customer testing & turnaround on UI feedback rounds',
-        example: 'Addressed customer testing usability feedback across 2 UAT rounds with < 24h UI turnaround; represented team in weekly client demos.',
+        example: 'Self Rating: 100% — Addressed all 8 customer UAT usability items across 2 rounds within < 24h turnaround and represented the team in weekly client demos.',
         links: [],
       },
     ],
@@ -307,7 +314,7 @@ const FRONTEND_KPIS: KpiGroup[] = [
         notes: ['Evaluated by TL/PM based on shared UI library/design system contributions, measurable AI productivity gains, and knowledge sharing across the team.'],
         rating: 'Weight 10% · Subjective to TL/PM reviewer.',
         contextHint: 'Shared UI library/design system components, AI productivity gains & knowledge sharing',
-        example: 'Added DataTable and FilterBar to the shared UI library, used AI tools to cut build effort by ~30%, and shared React/ESLint patterns with teammates.',
+        example: 'Self Rating: 100% — Added DataTable and FilterBar to the shared UI library, used AI tools to cut build effort by ~30%, and shared React/ESLint patterns with teammates.',
         links: [],
       },
     ],
@@ -329,7 +336,7 @@ const FULLSTACK_KPIS: KpiGroup[] = [
         notes: ['If DIR >= 5 -> 0 (0%); >2 and <5 -> 1 (25%); >1 and <=2 -> 2 (50%); =1 -> 3 (75%); <1 -> 4 (100%).'],
         rating: 'Weight 30% · DIR -> rating 0-4 -> OKR % (0/25/50/75/100) + code/API quality standards.',
         contextHint: 'Code & API quality checks, unit/integration tests, security/schema validation & DIR stats',
-        example: 'DIR 0.14 (5 bugs / 35 tasks -> Rating 4, 100%). Followed TypeScript, ESLint/Prettier, layered service architecture, schema validation, and unit/API tests.',
+        example: 'Self Rating: 100% (DIR 0.14 = 5 bugs / 35 tasks -> Rating 4; 0 Critical, 0 High, 2 Medium, 3 Low) — Followed TypeScript, ESLint/Prettier, layered service architecture, schema validation, and unit/API tests.',
         links: ['tasks', 'bugs'],
         evidenceHint: 'Link to .agents/rules, API test reports, or PR quality checks.',
       },
@@ -347,7 +354,7 @@ const FULLSTACK_KPIS: KpiGroup[] = [
         notes: ['Subjective to PM/TL/KPI reviewer based on API latency targets, production incident impact, and SLA support resolution.'],
         rating: 'Weight 20% · Subjective to PM/TL/KPI reviewer.',
         contextHint: 'API response times vs agreed targets, production incidents caused & support tickets resolved within SLA',
-        example: 'Maintained API p95 response times under agreed target (< 300ms); zero production incidents caused; resolved 6/6 support tickets within SLA.',
+        example: 'Self Rating: 100% — Maintained API p95 response times under agreed target (< 300ms); 0 P0/P1 production incidents caused; resolved 6/6 support tickets within SLA.',
         links: [],
       },
     ],
@@ -364,7 +371,7 @@ const FULLSTACK_KPIS: KpiGroup[] = [
         notes: ['Evaluated by TL/PM based on workflow/build automation, reusable backend/frontend services, and knowledge sharing across the team.'],
         rating: 'Weight 10% · Subjective to TL/PM reviewer.',
         contextHint: 'Automation, reusable services & knowledge sharing',
-        example: 'Automated PR/tracker sync workflows, extracted shared backend service helpers and query hooks, and conducted team architecture walkthroughs.',
+        example: 'Self Rating: 100% — Automated PR/tracker sync workflows (~3h/week saved), extracted shared backend service helpers and query hooks, and conducted team architecture walkthroughs.',
         links: [],
       },
     ],
@@ -385,7 +392,7 @@ const TESTER_KPIS: KpiGroup[] = [
         notes: ['Track valid bugs caught in QA vs bugs leaked to UAT/Production, grouped by severity.'],
         rating: 'Weight 35% · Subjective to QA Lead/PM reviewer — weighted by defect severity.',
         contextHint: 'Valid defects caught in QA vs UAT/prod escapes, weighted by severity',
-        example: 'Caught 28 valid defects in QA (2 Critical, 6 High, 14 Medium, 6 Low) vs 1 Low UAT issue and 0 production defects.',
+        example: 'Self Rating: 95% — Caught 28 valid defects in QA (2 Critical, 6 High, 14 Medium, 6 Low) vs 1 Low UAT issue and 0 production escapes (96.6% QA containment).',
         links: ['reportedBugs'],
       },
     ],
@@ -402,7 +409,7 @@ const TESTER_KPIS: KpiGroup[] = [
         notes: ['Verify 100% AC test-case mapping, pre-dev-freeze test plans, and pre-release regression execution.'],
         rating: 'Weight 25% · Subjective to QA Lead/PM reviewer.',
         contextHint: 'AC test-case coverage %, pre-dev test plans & pre-release regression runs',
-        example: '100% AC covered with test cases; test plans signed off prior to dev freeze; full regression executed before each release.',
+        example: 'Self Rating: 100% — Covered 100% of sprint AC with test cases (142 executed), signed off test plans prior to dev freeze, and ran full regression before every release.',
         links: [],
       },
     ],
@@ -419,7 +426,7 @@ const TESTER_KPIS: KpiGroup[] = [
         notes: ['Track on-time QA cycle execution and release sign-offs within sprint timelines.'],
         rating: 'Weight 15% · Subjective to QA Lead/PM reviewer.',
         contextHint: 'QA cycles & release sign-offs completed on schedule within sprint plan',
-        example: 'Completed all 4 planned QA cycles and 2 release sign-offs within sprint plan.',
+        example: 'Self Rating: 100% — Completed all 4 planned QA cycles and 2 release sign-offs on schedule within sprint plan with zero delays.',
         links: ['spentTime', 'currentStatus'],
       },
     ],
@@ -436,7 +443,7 @@ const TESTER_KPIS: KpiGroup[] = [
         notes: ['Track regression automation %, cycle-time reduction, and defect report quality.'],
         rating: 'Weight 15% · Subjective to QA Lead/PM reviewer.',
         contextHint: 'Regression automation %, cycle time improvement & defect report quality',
-        example: 'Automated 65% of regression suite, cut cycle time from 6h to 2.5h, and logged 100% reproducible defect reports.',
+        example: 'Self Rating: 100% — Automated 18 Playwright tests (65% suite coverage, cycle time cut from 6h to 2.5h) and logged 100% reproducible, properly classified bug reports.',
         links: ['reportedBugs'],
       },
     ],

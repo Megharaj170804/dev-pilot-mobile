@@ -22,6 +22,7 @@ import {
   TimeEntriesRepo,
 } from '../src/db/repositories';
 import {
+  KPI_COMMENT_RULE,
   KPI_ROLES,
   KpiRoleId,
   KpiStats,
@@ -33,6 +34,7 @@ import {
   formatCompleteKpiText,
   getKpiContextHint,
   getKpiRole,
+  isPlaceholderKpiNote,
   kpiNeedsContext,
   linksText,
   normalizeKpiPeriod,
@@ -142,7 +144,11 @@ export default function KpiCommentsScreen() {
   const handleGenerateNote = async (sub: KpiSubDefinition, overrideContext?: string) => {
     const contextLine = (overrideContext ?? drafts[sub.id]?.contextLine ?? '').trim();
     if (!contextLine) {
-      showToast('Enter one line of context first');
+      showToast('Describe what you actually did first');
+      return;
+    }
+    if (isPlaceholderKpiNote(contextLine)) {
+      showToast('Marking NA cannot validate a rating — explain concrete work done');
       return;
     }
     if (!config) return;
@@ -229,6 +235,7 @@ export default function KpiCommentsScreen() {
               <Button label={loadingStats ? 'Computing…' : 'Refresh Stats'} loading={loadingStats} onPress={computeStats} style={{ flex: 1 }} />
               <Button label="Copy All" variant="ghost" onPress={handleCopyAll} style={{ flex: 1 }} />
             </View>
+            <Text style={{ color: palette.warning, fontSize: 12, lineHeight: 17 }}>{KPI_COMMENT_RULE}</Text>
           </View>
         </Card>
 

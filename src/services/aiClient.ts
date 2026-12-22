@@ -365,7 +365,7 @@ Output ONLY the comment.`;
 
   async generateKpiNote(
     cfg: AppConfig,
-    params: { kpi: string; guideline: string; example: string; context: string; facts: string },
+    params: { kpi: string; guideline: string; example: string; context: string; facts: string; rating?: string },
     online: boolean
   ): Promise<string> {
     if (online && cfg.mode === 'server') {
@@ -387,13 +387,16 @@ Output ONLY the comment.`;
       return params.context.trim();
     }
 
-    const prompt = `Write a concise, professional first-person monthly KPI review comment (2-4 sentences, plain text, no markdown).
-KPI: ${params.kpi}
+    const rawR = String(params.rating || '').trim();
+    const normR = /^\d+(?:\.\d+)?$/.test(rawR) ? `${rawR}%` : rawR;
+    const ratingLine = normR ? `Self Rating / Score provided by user: ${normR}\n` : '';
+    const prompt = `Write a concise, reviewer-verifiable first-person monthly KPI review comment (2-4 sentences, plain text, no markdown).
+KRA/KPI: ${params.kpi}
 Guideline: ${params.guideline}
-Style example (do not copy facts): ${params.example}
-${params.facts ? `Tracker facts: ${params.facts}` : ''}
-Engineer context: "${params.context}"
-Use ONLY details from the engineer context and verified facts. Output ONLY the comment.`;
+${ratingLine}Style example (do not copy facts or numbers): ${params.example}
+${params.facts ? `Verified tracker facts: ${params.facts}` : ''}
+What they actually did: "${params.context}"
+Clearly state what concrete work, learnings, and measurable evidence support their contribution; do NOT contradict/downgrade their rating or write "Self Rating:" / "Rating:" inside the comment text. Never write vague filler or "NA". Use ONLY details from the context and verified facts. Output ONLY the comment.`;
 
     try {
       const text = cfg.geminiApiKey
