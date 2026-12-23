@@ -244,7 +244,7 @@ export default function KpiCommentsScreen() {
             <CardHeader title={`${activeRole.label} KPIs`} subtitle="Coming soon" />
             <View style={styles.body}>
               <Text style={{ color: palette.textMuted, fontSize: 13 }}>
-                KPI definitions for Backend Developer will be added next. Select Frontend Developer, Full Stack Developer, or Tester above to generate KPI comments now.
+                KPI definitions for Backend Developer will be added next. Select Frontend Developer, Full Stack Developer, Tester, or AI Engineer above to generate KPI comments now.
               </Text>
             </View>
           </Card>

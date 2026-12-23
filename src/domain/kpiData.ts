@@ -47,7 +47,7 @@ export interface KpiGroup {
   subs: KpiSubDefinition[];
 }
 
-export type KpiRoleId = 'frontend' | 'fullstack' | 'backend' | 'tester';
+export type KpiRoleId = 'frontend' | 'fullstack' | 'backend' | 'tester' | 'ai-engineer';
 
 export interface KpiRoleDefinition {
   id: KpiRoleId;
@@ -451,11 +451,104 @@ const TESTER_KPIS: KpiGroup[] = [
   SHARED_AI_KRA,
 ];
 
+export const AI_ENGINEER_KPIS: KpiGroup[] = [
+  {
+    id: '1',
+    name: 'Retention',
+    weight: 25,
+    subs: [
+      {
+        id: '1.1',
+        name: 'Delivery Predictability',
+        guideline: 'Valid commitments delivered as committed; "done" includes passing the agreed evaluation set.',
+        notes: [
+          'Keep tasks updated in Redmine (description/acceptance criteria, target version, assignee, status) and log accurate hours.',
+          'Attach passing evaluation-set results alongside Redmine Tasks & PR links.',
+        ],
+        rating: 'Weight 25% · Auto-populated from Redmine & GitHub PRs; verify passing evaluation-set evidence before submitting.',
+        contextHint: 'Valid commitments delivered on time, hours logged, Redmine hygiene & passing evaluation set',
+        example: 'Worked on 12 issue(s) in this period (9 tasks); 11 closed; 9 of 9 closed issues with a due date were closed on or before it; 162 hours logged. All deliverables passed the agreed RAG & agent evaluation benchmark (100% of release gates green; eval PR & Redmine links attached).',
+        links: ['tasks', 'spentTime', 'currentStatus'],
+      },
+    ],
+  },
+  {
+    id: '2',
+    name: 'Quality NPS, Customer NPS',
+    weight: 25,
+    subs: [
+      {
+        id: '2.1',
+        name: 'AI Output Quality and Safety',
+        guideline: 'Pass rate on a fixed set of reference questions and expected answers; accuracy and made-up-answer rate; guardrail compliance; attributable defects; prompts and evaluation results under version control.',
+        notes: ['Include benchmark pass rate, accuracy/hallucination rate, guardrail compliance, attributable bugs, and versioned prompt/eval links.'],
+        rating: 'Weight 25% · Subjective to Tech Lead / PM reviewer.',
+        contextHint: 'Eval pass rate on reference Q&A set, hallucination rate, guardrail compliance, attributable bugs & versioned prompts/evals',
+        example: 'Achieved 94% pass rate (47/50) on the versioned reference Q&A benchmark with <2% made-up-answer rate and 100% guardrail compliance. Attributable defects kept to 1 minor bug; prompts and evals version-controlled in Git.',
+        links: ['tasks', 'bugs'],
+        evidenceHint: 'Reference eval suite run link, prompt/eval Git PR link, and Redmine bug links.',
+      },
+    ],
+  },
+  {
+    id: '3',
+    name: 'Profitability (tokens, not ₹), Retention',
+    weight: 15,
+    subs: [
+      {
+        id: '3.1',
+        name: 'AI Performance and Efficiency',
+        guideline: 'Response time and tokens per request vs agreed budget; share of requests resolved without a human stepping in; production reliability.',
+        notes: ['Cite p95/avg latency vs target, average tokens per request vs budget, autonomous resolution %, and production reliability.'],
+        rating: 'Weight 15% · Subjective to Tech Lead / PM reviewer.',
+        contextHint: 'Latency & tokens/request vs budget, autonomous resolution % without human escalation, & production reliability',
+        example: 'Maintained p95 latency at 1.8s (<2.5s target) and 1,420 tokens/request (21% under budget). 88% of requests resolved autonomously with 99.6% production reliability.',
+        links: ['spentTime', 'currentStatus'],
+      },
+    ],
+  },
+  {
+    id: '4',
+    name: 'Profitability (effort), Growth Assist',
+    weight: 15,
+    subs: [
+      {
+        id: '4.1',
+        name: 'AI Enablement and Reuse',
+        guideline: 'Reusable prompts, agents, evaluation sets and tools adopted across projects; AI ways of working adopted by the team; demos and proofs of concept for bids.',
+        notes: ['Highlight reusable prompts/agents/evals/tools adopted across projects, team AI workflows, and bid demos/PoCs.'],
+        rating: 'Weight 15% · Subjective to Tech Lead / PM reviewer.',
+        contextHint: 'Reusable prompts/agents/evals/tools adopted, team AI workflows & bid demos/PoCs',
+        example: 'Published 3 reusable MCP tool adapters and a shared RAG evaluation harness adopted by 2 squads, plus team AI workflows and 2 client bid PoC demos.',
+        links: ['tasks'],
+      },
+    ],
+  },
+  {
+    id: '5',
+    name: 'Explainability of the AI output',
+    weight: 20,
+    subs: [
+      {
+        id: '5.1',
+        name: 'Explainability of the AI output',
+        guideline: 'Grounded citations/source references, retrieval or tool-call trace logs, and confidence/reasoning visibility so users and reviewers can verify how outputs were produced.',
+        notes: ['Document how AI responses expose source citations, retrieval/tool trace logs, confidence scores, or fallback signals for reviewer verification.'],
+        rating: 'Weight 20% · Subjective to Tech Lead / PM reviewer.',
+        contextHint: 'Source citations, retrieval/tool trace logs & reasoning visibility for AI outputs',
+        example: 'Implemented inline source citations with chunk IDs, structured tool-execution traces, and low-confidence fallbacks across 100% of production RAG answers.',
+        links: ['tasks', 'currentStatus'],
+      },
+    ],
+  },
+];
+
 export const KPI_ROLES: KpiRoleDefinition[] = [
   { id: 'frontend', label: 'Frontend Developer', kpis: FRONTEND_KPIS, comingSoon: false },
   { id: 'fullstack', label: 'Full Stack Developer', kpis: FULLSTACK_KPIS, comingSoon: false },
   { id: 'backend', label: 'Backend Developer', kpis: [], comingSoon: true },
   { id: 'tester', label: 'Tester', kpis: TESTER_KPIS, comingSoon: false },
+  { id: 'ai-engineer', label: 'AI Engineer', kpis: AI_ENGINEER_KPIS, comingSoon: false },
 ];
 
 export function getKpiRole(roleId?: string): KpiRoleDefinition {
@@ -486,6 +579,7 @@ export function getKpiContextHint(sub: KpiSubDefinition): string {
 
 export function kpiNeedsContext(id: string, roleId: KpiRoleId = 'frontend'): boolean {
   if (roleId === 'tester') return true;
+  if (roleId === 'ai-engineer') return id !== '1.1';
   return id === '3.1' || id === '4.1' || id === '5.1';
 }
 
@@ -539,7 +633,7 @@ export function buildTrackerKpiEntry(
       return { comment, linksText: lt, notes: [hygiene, period].filter(Boolean).join('\n'), rating: '' };
     }
     case '2.1': {
-      if (!stats.tasks) return null;
+      if (roleId === 'ai-engineer' || !stats.tasks) return null;
       const r = dirRating(stats.bugs, stats.tasks);
       if (!r) return null;
       return {
