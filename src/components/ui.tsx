@@ -13,6 +13,7 @@ import {
   View,
   ViewStyle,
 } from "react-native";
+import { GTA_HARD_SHADOW, GTA_MOBILE_COLORS } from "../constants/gtaTheme";
 import { RADII, SPACING } from "../constants/theme";
 import { useApp, useThemePalette } from "../context/AppContext";
 import { parseTextileBlocks } from "../domain/redmineUtils";
@@ -29,7 +30,12 @@ export function Card({
     <View
       style={[
         styles.card,
-        { backgroundColor: palette.surface, borderColor: palette.border },
+        {
+          backgroundColor: palette.surface,
+          borderColor: palette.border,
+          borderTopColor: palette.primary,
+        },
+        GTA_HARD_SHADOW,
         style,
       ]}
     >
@@ -50,10 +56,24 @@ export function CardHeader({
   const { palette } = useThemePalette();
   return (
     <View
-      style={[styles.cardHeader, { borderBottomColor: palette.borderSubtle }]}
+      style={[
+        styles.cardHeader,
+        {
+          borderBottomColor: palette.borderSubtle,
+          backgroundColor:
+            palette.mode === "dark" ? GTA_MOBILE_COLORS.cobaltWash : palette.surface2,
+        },
+      ]}
     >
       <View style={styles.cardHeaderText}>
-        <Text style={[styles.cardTitle, { color: palette.text }]}>{title}</Text>
+        <Text
+          style={[
+            styles.cardTitle,
+            { color: palette.mode === "dark" ? palette.primaryInk : palette.text },
+          ]}
+        >
+          {title}
+        </Text>
         {subtitle ? (
           <Text style={[styles.cardSubtitle, { color: palette.textMuted }]}>
             {subtitle}
@@ -81,17 +101,25 @@ export function Badge({
   tone?: BadgeTone;
 }) {
   const { palette } = useThemePalette();
-  const colors: Record<BadgeTone, { bg: string; fg: string }> = {
-    neutral: { bg: palette.surface3, fg: palette.text2 },
-    primary: { bg: palette.primaryMuted, fg: palette.primaryInk },
-    success: { bg: palette.successSurface, fg: palette.success },
-    warning: { bg: palette.warningSurface, fg: palette.warning },
-    danger: { bg: palette.dangerSurface, fg: palette.danger },
-    epic: { bg: palette.epicSoft, fg: palette.epic },
+  const colors: Record<BadgeTone, { bg: string; fg: string; border: string }> = {
+    neutral: { bg: palette.surface3, fg: palette.text2, border: palette.border },
+    primary: { bg: palette.primary, fg: GTA_MOBILE_COLORS.white, border: GTA_MOBILE_COLORS.black },
+    success: {
+      bg: palette.success,
+      fg: palette.mode === "dark" ? GTA_MOBILE_COLORS.black : GTA_MOBILE_COLORS.white,
+      border: GTA_MOBILE_COLORS.black,
+    },
+    warning: {
+      bg: palette.warning,
+      fg: palette.mode === "dark" ? GTA_MOBILE_COLORS.black : GTA_MOBILE_COLORS.white,
+      border: GTA_MOBILE_COLORS.black,
+    },
+    danger: { bg: palette.danger, fg: GTA_MOBILE_COLORS.white, border: GTA_MOBILE_COLORS.black },
+    epic: { bg: palette.teal, fg: GTA_MOBILE_COLORS.black, border: GTA_MOBILE_COLORS.black },
   };
   const c = colors[tone];
   return (
-    <View style={[styles.badge, { backgroundColor: c.bg }]}>
+    <View style={[styles.badge, { backgroundColor: c.bg, borderColor: c.border }]}>
       <Text style={[styles.badgeText, { color: c.fg }]} numberOfLines={1}>
         {label}
       </Text>
@@ -121,15 +149,21 @@ export function Button({
   const { palette } = useThemePalette();
   const bgMap = {
     primary: palette.primary,
-    ghost: palette.surface2,
+    ghost: palette.mode === "dark" ? GTA_MOBILE_COLORS.asphalt : palette.surface,
     success: palette.success,
     danger: palette.danger,
   };
   const fgMap = {
-    primary: "#FFFFFF",
-    ghost: palette.text,
-    success: "#FFFFFF",
-    danger: "#FFFFFF",
+    primary: GTA_MOBILE_COLORS.white,
+    ghost: palette.mode === "dark" ? palette.primaryInk : palette.text,
+    success: palette.mode === "dark" ? GTA_MOBILE_COLORS.black : GTA_MOBILE_COLORS.white,
+    danger: GTA_MOBILE_COLORS.white,
+  };
+  const borderMap = {
+    primary: GTA_MOBILE_COLORS.black,
+    ghost: palette.mode === "dark" ? palette.primaryInk : GTA_MOBILE_COLORS.black,
+    success: GTA_MOBILE_COLORS.black,
+    danger: GTA_MOBILE_COLORS.black,
   };
   return (
     <Pressable
@@ -137,12 +171,14 @@ export function Button({
       disabled={disabled || loading}
       style={({ pressed }) => [
         styles.button,
+        GTA_HARD_SHADOW,
         size === "sm" ? styles.buttonSm : styles.buttonMd,
         {
           backgroundColor: bgMap[variant],
-          borderColor: variant === "ghost" ? palette.border : "transparent",
-          borderWidth: variant === "ghost" ? 1 : 0,
-          opacity: disabled ? 0.45 : pressed ? 0.8 : 1,
+          borderColor: borderMap[variant],
+          borderWidth: 2,
+          opacity: disabled ? 0.45 : pressed ? 0.85 : 1,
+          transform: pressed ? [{ translateX: 2 }, { translateY: 2 }] : [],
         },
         style,
       ]}
@@ -197,15 +233,19 @@ export function SegmentedControl<T extends string>({
             onPress={() => onChange(opt.value)}
             style={[
               styles.segItem,
-              active && { backgroundColor: palette.panel3 },
+              active && { backgroundColor: palette.primaryInk },
             ]}
           >
             <Text
               style={[
                 styles.segText,
                 {
-                  color: active ? palette.text : palette.textMuted,
-                  fontWeight: active ? "600" : "500",
+                  color: active
+                    ? palette.mode === "dark"
+                      ? GTA_MOBILE_COLORS.black
+                      : GTA_MOBILE_COLORS.white
+                    : palette.textMuted,
+                  fontWeight: active ? "900" : "700",
                 },
               ]}
               numberOfLines={1}
@@ -235,8 +275,8 @@ export function Chip({
       style={[
         styles.chip,
         {
-          backgroundColor: active ? palette.primaryMuted : palette.surface2,
-          borderColor: active ? palette.primary : palette.border,
+          backgroundColor: active ? palette.primary : palette.surface2,
+          borderColor: active ? palette.primaryInk : palette.border,
         },
       ]}
     >
@@ -244,8 +284,8 @@ export function Chip({
         style={[
           styles.chipText,
           {
-            color: active ? palette.primaryInk : palette.textMuted,
-            fontWeight: active ? "600" : "500",
+            color: active ? GTA_MOBILE_COLORS.white : palette.textMuted,
+            fontWeight: active ? "800" : "700",
           },
         ]}
       >
@@ -641,7 +681,8 @@ const styles = StyleSheet.create({
   },
   card: {
     borderRadius: RADII.lg,
-    borderWidth: 1,
+    borderWidth: 1.5,
+    borderTopWidth: 3,
     overflow: "hidden",
   },
   cardHeader: {
@@ -658,8 +699,10 @@ const styles = StyleSheet.create({
     gap: 2,
   },
   cardTitle: {
-    fontSize: 15,
-    fontWeight: "600",
+    fontSize: 14,
+    fontWeight: "900",
+    letterSpacing: 0.8,
+    textTransform: "uppercase",
   },
   cardSubtitle: {
     fontSize: 12,
@@ -667,18 +710,21 @@ const styles = StyleSheet.create({
   badge: {
     paddingHorizontal: 8,
     paddingVertical: 3,
-    borderRadius: RADII.pill,
+    borderRadius: RADII.xs,
+    borderWidth: 1,
   },
   badgeText: {
-    fontSize: 11,
-    fontWeight: "600",
+    fontSize: 10,
+    fontWeight: "800",
+    letterSpacing: 0.5,
+    textTransform: "uppercase",
   },
   button: {
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "center",
     gap: 6,
-    borderRadius: RADII.sm,
+    borderRadius: RADII.xs,
   },
   buttonSm: {
     paddingHorizontal: 10,
@@ -689,13 +735,15 @@ const styles = StyleSheet.create({
     paddingVertical: 10,
   },
   buttonText: {
-    fontWeight: "600",
+    fontWeight: "900",
+    letterSpacing: 0.8,
+    textTransform: "uppercase",
   },
   segWrap: {
     flexDirection: "row",
     padding: 3,
-    borderRadius: RADII.sm,
-    borderWidth: 1,
+    borderRadius: RADII.xs,
+    borderWidth: 1.5,
     gap: 2,
   },
   segItem: {
@@ -706,30 +754,36 @@ const styles = StyleSheet.create({
     alignItems: "center",
   },
   segText: {
-    fontSize: 12.5,
+    fontSize: 11,
+    letterSpacing: 0.4,
+    textTransform: "uppercase",
   },
   chip: {
-    paddingHorizontal: 12,
+    paddingHorizontal: 10,
     paddingVertical: 6,
-    borderRadius: RADII.pill,
-    borderWidth: 1,
+    borderRadius: RADII.xs,
+    borderWidth: 1.5,
   },
   chipText: {
-    fontSize: 12,
+    fontSize: 10.5,
+    letterSpacing: 0.4,
+    textTransform: "uppercase",
   },
   fieldWrap: {
     gap: 6,
   },
   fieldLabel: {
-    fontSize: 12.5,
-    fontWeight: "600",
+    fontSize: 11.5,
+    fontWeight: "800",
+    letterSpacing: 0.6,
+    textTransform: "uppercase",
   },
   fieldHint: {
     fontSize: 11.5,
   },
   input: {
-    borderWidth: 1,
-    borderRadius: RADII.sm,
+    borderWidth: 1.5,
+    borderRadius: RADII.xs,
     paddingHorizontal: 12,
     paddingVertical: 10,
     fontSize: 14,
@@ -739,8 +793,8 @@ const styles = StyleSheet.create({
     textAlignVertical: "top",
   },
   selectTrigger: {
-    borderWidth: 1,
-    borderRadius: RADII.sm,
+    borderWidth: 1.5,
+    borderRadius: RADII.xs,
     paddingHorizontal: 12,
     paddingVertical: 11,
     flexDirection: "row",
@@ -807,14 +861,19 @@ const styles = StyleSheet.create({
     right: 20,
     paddingHorizontal: 16,
     paddingVertical: 12,
-    borderRadius: RADII.md,
-    borderWidth: 1,
+    borderRadius: RADII.xs,
+    borderWidth: 2,
+    borderLeftWidth: 5,
+    borderLeftColor: GTA_MOBILE_COLORS.cobalt,
     alignItems: "center",
     zIndex: 99,
+    ...GTA_HARD_SHADOW,
   },
   toastText: {
-    fontSize: 13,
-    fontWeight: "600",
+    fontSize: 12.5,
+    fontWeight: "800",
+    letterSpacing: 0.5,
+    textTransform: "uppercase",
     textAlign: "center",
   },
 });

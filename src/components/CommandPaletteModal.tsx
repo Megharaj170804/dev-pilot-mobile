@@ -10,6 +10,7 @@ import {
   View,
 } from "react-native";
 import { GITHUB_PR_URL_REGEX } from "../constants/config";
+import { GTA_HARD_SHADOW } from "../constants/gtaTheme";
 import { RADII, SPACING } from "../constants/theme";
 import { useApp } from "../context/AppContext";
 import { AppIcon, type AppIconName } from "./AppIcon";
@@ -200,9 +201,10 @@ export function CommandPaletteModal() {
         <Pressable
           style={[
             styles.dialog,
+            GTA_HARD_SHADOW,
             {
               backgroundColor: palette.panel,
-              borderColor: palette.borderStrong,
+              borderColor: palette.primary,
             },
           ]}
         >
@@ -279,8 +281,9 @@ const styles = StyleSheet.create({
     padding: SPACING.lg,
   },
   dialog: {
-    borderRadius: RADII.xl,
-    borderWidth: 1,
+    borderRadius: RADII.xs,
+    borderWidth: 2,
+    borderTopWidth: 4,
     overflow: "hidden",
   },
   searchRow: {

@@ -14,11 +14,21 @@ export default function TabLayout() {
         freezeOnBlur: true,
         animation: 'none',
         tabBarStyle: {
-          backgroundColor: palette.bgElevated,
-          borderTopColor: palette.borderSubtle,
+          backgroundColor: '#0d0b14',
+          borderTopWidth: 2,
+          borderTopColor: palette.primary,
+          height: 64,
+          paddingTop: 6,
+          paddingBottom: 8,
+        },
+        tabBarLabelStyle: {
+          fontSize: 10,
+          fontWeight: '800',
+          letterSpacing: 0.6,
+          textTransform: 'uppercase',
         },
         tabBarActiveTintColor: palette.primaryInk,
-        tabBarInactiveTintColor: palette.textMuted,
+        tabBarInactiveTintColor: 'rgba(255, 255, 255, 0.68)',
       }}
     >
       <Tabs.Screen
