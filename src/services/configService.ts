@@ -8,6 +8,22 @@ import {
 } from '../constants/config';
 import type { AppConfig, ConnectionMode } from '../types';
 
+const UNREACHABLE_PHONE_HOST_RE = /^https?:\/\/(0\.0\.0\.0|localhost|127\.0\.0\.1)(:|\/|$)/i;
+
+/** Returns a clear error string if a native phone cannot possibly reach this server URL. */
+export function getServerHostError(rawUrl: string): string | null {
+  if (Platform.OS === 'web') return null;
+  const clean = normalizeServerUrl(rawUrl);
+  if (!clean) return 'Enter a server URL (e.g. https://your-server.onrender.com or http://<laptop-ip>:3333).';
+  if (/^https?:\/\/0\.0\.0\.0(:|\/|$)/i.test(clean)) {
+    return '"0.0.0.0" is only a server listen address — a phone can never connect to it. Use Direct REST APIs mode (works on 5G/mobile data), your laptop Wi-Fi IP (same Wi-Fi only), or a deployed https:// server URL.';
+  }
+  if (UNREACHABLE_PHONE_HOST_RE.test(clean)) {
+    return '"localhost" points to your phone itself, not your laptop. On 5G/mobile data, use Direct REST APIs mode or a deployed https:// server URL. On the same Wi-Fi, enter http://<laptop-ip>:3333.';
+  }
+  return null;
+}
+
 /** "192.168.1.5:3333/" -> "http://192.168.1.5:3333" (adds scheme, strips trailing slash and /api). */
 export function normalizeServerUrl(raw: string): string {
   let v = (raw || '').trim().replace(/\/+$/, '').replace(/\/api$/i, '');

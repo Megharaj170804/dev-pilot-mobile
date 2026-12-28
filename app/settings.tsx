@@ -19,6 +19,7 @@ import { useApp } from "../src/context/AppContext";
 import { SyncQueueRepo, clearCachedData } from "../src/db/repositories";
 import {
   detectDefaultServerUrl,
+  getServerHostError,
   normalizeServerUrl,
   saveAppConfig,
 } from "../src/services/configService";
@@ -118,6 +119,12 @@ export default function SettingsScreen() {
     refreshGoogleStatus(config.serverUrl);
     // Keep the connection status visible after leaving/reopening Settings (it used to vanish).
     if (config.mode === "server" && config.serverUrl) {
+      const hostErr = getServerHostError(config.serverUrl);
+      if (hostErr) {
+        setConnInfo("");
+        setConnError(hostErr);
+        return;
+      }
       RedmineClient.pingServer(config.serverUrl)
         .then(() => {
           setConnError("");
@@ -155,12 +162,19 @@ export default function SettingsScreen() {
       setServerUrl(nextCfg.serverUrl);
 
       if (mode === "server") {
+        const hostErr = getServerHostError(nextCfg.serverUrl);
+        if (hostErr) {
+          await reloadConfig();
+          setConnError(hostErr);
+          showToast("Invalid server address for mobile");
+          return;
+        }
         try {
           await RedmineClient.pingServer(nextCfg.serverUrl);
         } catch (err) {
           await reloadConfig();
           setConnError(
-            `${err instanceof Error ? err.message : "Server not reachable"} (${nextCfg.serverUrl})`,
+            `${err instanceof Error ? err.message : "Server not reachable"} (${nextCfg.serverUrl}) — On 5G/mobile data, switch to Direct REST APIs or use a hosted https:// server URL.`,
           );
           showToast("Saved — server not reachable");
           return;
@@ -265,6 +279,20 @@ export default function SettingsScreen() {
     }
   };
 
+  const openGoogleAuth = (service: "calendar" | "sheets") => {
+    const hostErr = getServerHostError(currentCfgForGoogle.serverUrl);
+    if (hostErr) {
+      setConnError(hostErr);
+      showToast("Set a reachable DevPilot Server URL first");
+      return;
+    }
+    const url =
+      service === "calendar"
+        ? RedmineClient.getCalendarConnectUrl(currentCfgForGoogle, returnToUrl)
+        : RedmineClient.getSheetsConnectUrl(currentCfgForGoogle, returnToUrl);
+    Linking.openURL(url);
+  };
+
   const handleDisconnectCal = async () => {
     await RedmineClient.disconnectCalendar(currentCfgForGoogle).catch(() => {});
     await refreshGoogleStatus(currentCfgForGoogle.serverUrl);
@@ -326,20 +354,19 @@ export default function SettingsScreen() {
             />
 
             <FieldInput
-              label="DevPilot Server URL (Web: http://localhost:3333 · Phone: http://<laptop-ip>:3333)"
+              label={
+                mode === "server"
+                  ? "DevPilot Server URL (Hosted https:// for 5G · http://<laptop-ip>:3333 for Wi-Fi)"
+                  : "DevPilot Server URL (optional — only needed for Calendar / Sheets)"
+              }
               value={serverUrl}
               onChangeText={setServerUrl}
-              placeholder="http://<laptop-ip>:3333"
+              placeholder="https://your-devpilot.onrender.com"
               autoCapitalize="none"
             />
-            {Platform.OS !== "web" &&
-            /^https?:\/\/(localhost|127\.0\.0\.1)(:|\/|$)/i.test(
-              serverUrl.trim(),
-            ) ? (
+            {mode === "server" && getServerHostError(serverUrl) ? (
               <Text style={{ color: palette.warning, fontSize: 12 }}>
-                Heads up: "localhost" only works on your laptop browser. On
-                Android, replace "localhost" with your laptop's Wi-Fi IP (run
-                "hostname -I" on Linux or "ipconfig" on Windows/macOS).
+                {getServerHostError(serverUrl)}
               </Text>
             ) : null}
             {Platform.OS === "web" ||
@@ -358,9 +385,23 @@ export default function SettingsScreen() {
               </Text>
             ) : null}
             {connError ? (
-              <Text style={{ color: palette.danger, fontSize: 12.5 }}>
-                {connError}
-              </Text>
+              <View style={{ gap: 8 }}>
+                <Text style={{ color: palette.danger, fontSize: 12.5 }}>
+                  {connError}
+                </Text>
+                {mode === "server" ? (
+                  <Button
+                    label="Switch to Direct REST APIs (No Server Needed)"
+                    size="sm"
+                    variant="ghost"
+                    onPress={() => {
+                      setMode("direct");
+                      setConnError("");
+                      showToast("Switched to Direct mode — add Redmine API key & tap Save");
+                    }}
+                  />
+                ) : null}
+              </View>
             ) : null}
 
             {mode === "server" ? (
@@ -469,14 +510,7 @@ export default function SettingsScreen() {
                       : "Login Google Calendar"
                   }
                   size="sm"
-                  onPress={() =>
-                    Linking.openURL(
-                      RedmineClient.getCalendarConnectUrl(
-                        currentCfgForGoogle,
-                        returnToUrl,
-                      ),
-                    )
-                  }
+                  onPress={() => openGoogleAuth("calendar")}
                   style={{ flex: 1 }}
                 />
                 {googleStatus?.cal?.connected ? (
@@ -530,14 +564,7 @@ export default function SettingsScreen() {
                       : "Login Google Sheets"
                   }
                   size="sm"
-                  onPress={() =>
-                    Linking.openURL(
-                      RedmineClient.getSheetsConnectUrl(
-                        currentCfgForGoogle,
-                        returnToUrl,
-                      ),
-                    )
-                  }
+                  onPress={() => openGoogleAuth("sheets")}
                   style={{ flex: 1 }}
                 />
                 {googleStatus?.sheets?.sheet_url ? (

@@ -639,6 +639,13 @@ export const RedmineClient = {
 
   /** Quick reachability test against the DevPilot server (8s timeout, no Redmine call). */
   async pingServer(serverUrl: string): Promise<void> {
+    if (/^https?:\/\/0\.0\.0\.0(:|\/|$)/i.test(serverUrl)) {
+      throw new HttpApiError(
+        '"0.0.0.0" is a server listen address, not reachable from a phone. Use Direct REST APIs mode, your laptop Wi-Fi IP, or a hosted https:// URL.',
+        0,
+        true
+      );
+    }
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), 8000);
     try {
