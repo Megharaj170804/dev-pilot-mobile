@@ -8,6 +8,10 @@ import { AppIcon } from '../../src/components/AppIcon';
 import { LogTimeModal } from '../../src/components/LogTimeModal';
 import { ScreenHeader } from '../../src/components/ScreenHeader';
 import {
+  SearchableTaskPicker,
+  buildTaskPickerOptions,
+} from '../../src/components/SearchableTaskPicker';
+import {
   Badge,
   Button,
   Card,
@@ -19,13 +23,21 @@ import {
   SegmentedControl,
   SelectField,
 } from '../../src/components/ui';
-import { AUDIT_LOOKBACK_DAYS, DAILY_BRIEF_LOOKBACK_DAYS, DAILY_TARGET_HOURS, INITIAL_DISPLAY_LIMIT } from '../../src/constants/config';
+import {
+  ALL_PROJECTS_ID,
+  AUDIT_LOOKBACK_DAYS,
+  DAILY_BRIEF_LOOKBACK_DAYS,
+  DAILY_TARGET_HOURS,
+  DEFAULT_PROJECT_ID,
+  INITIAL_DISPLAY_LIMIT,
+} from '../../src/constants/config';
 import { RADII, SPACING } from '../../src/constants/theme';
 import { useApp } from '../../src/context/AppContext';
 import {
   CalendarRepo,
   HistoryRepo,
   IssuesRepo,
+  MetaRepo,
   ReferenceRepo,
   TimeEntriesRepo,
 } from '../../src/db/repositories';
@@ -37,6 +49,8 @@ import { SyncEngine } from '../../src/services/syncEngine';
 import type {
   CalendarEvent,
   IssueStatus,
+  OpenIssueItem,
+  ProjectRecord,
   SyncHistoryItem,
   TimeActivity,
   TimeEntryRecord,
@@ -57,11 +71,19 @@ export default function DailyWorkspaceScreen() {
   const lastSyncVersionRef = useRef(-1);
 
   const [tasks, setTasks] = useState<TrackerNode[]>([]);
+  const [projects, setProjects] = useState<ProjectRecord[]>([]);
+  const [selectedProjectId, setSelectedProjectId] = useState<number>(DEFAULT_PROJECT_ID);
+  const [openIssues, setOpenIssues] = useState<OpenIssueItem[]>([]);
+  const [loadingOpenIssues, setLoadingOpenIssues] = useState(false);
+  const [focusTaskId, setFocusTaskId] = useState<number | null>(null);
+  const [focusTaskLabel, setFocusTaskLabel] = useState('');
+  const [focusRunning, setFocusRunning] = useState(false);
   const [statuses, setStatuses] = useState<IssueStatus[]>([]);
   const [activities, setActivities] = useState<TimeActivity[]>([]);
   const [entries30, setEntries30] = useState<TimeEntryRecord[]>([]);
   const [meetings, setMeetings] = useState<CalendarEvent[]>([]);
   const [todayHistory, setTodayHistory] = useState<SyncHistoryItem[]>([]);
+  const briefSeqRef = useRef(0);
 
   const [taskFilter, setTaskFilter] = useState<TaskFilter>('progress');
   const [auditFilter, setAuditFilter] = useState<AuditFilter>('missing');
@@ -85,8 +107,10 @@ export default function DailyWorkspaceScreen() {
   const loadFromSqlite = useCallback(async () => {
     const start30 = new Date();
     start30.setDate(start30.getDate() - (AUDIT_LOOKBACK_DAYS - 1));
-    const [allIssues, allStatuses, allActivities, rangeEntries, calEvents, hist] = await Promise.all([
+    const [allIssues, allProjects, savedPid, allStatuses, allActivities, rangeEntries, calEvents, hist] = await Promise.all([
       IssuesRepo.getAll(),
+      ReferenceRepo.getProjects(),
+      MetaRepo.get('active_project_id'),
       ReferenceRepo.getStatuses(),
       ReferenceRepo.getActivities(),
       TimeEntriesRepo.getRange(toDateString(start30), todayStr),
@@ -98,12 +122,77 @@ export default function DailyWorkspaceScreen() {
       n => n.is_mine && !n.is_closed && (n.tracker === 'Task' || n.tracker === 'Bug')
     );
     setTasks(openMine);
+    setProjects(allProjects);
+    if (savedPid !== null) {
+      const parsedPid = Number(savedPid);
+      if (Number.isFinite(parsedPid)) setSelectedProjectId(parsedPid);
+    }
     setStatuses(allStatuses);
     setActivities(allActivities);
     setEntries30(rangeEntries);
     setMeetings(calEvents);
     setTodayHistory(hist.filter(h => (h.created_at || '').slice(0, 10) === todayStr));
   }, [todayStr]);
+
+  useEffect(() => {
+    if (!isFocused || !isOnline || config?.mode !== 'server' || !config.serverUrl) return;
+    let cancelled = false;
+    setLoadingOpenIssues(true);
+    RedmineClient.fetchOpenIssues(config)
+      .then(items => {
+        if (!cancelled) setOpenIssues(items);
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (!cancelled) setLoadingOpenIssues(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [isFocused, isOnline, config]);
+
+  const handleProjectChange = async (nextPid: number) => {
+    setSelectedProjectId(nextPid);
+    await MetaRepo.set('active_project_id', String(nextPid));
+    const reqSeq = ++briefSeqRef.current;
+    if (isOnline && config?.mode === 'server' && config.serverUrl) {
+      try {
+        const brief = await RedmineClient.fetchDailyBrief(config, nextPid);
+        if (reqSeq !== briefSeqRef.current || !brief) return;
+        if (Array.isArray(brief.today_tasks)) {
+          setTasks(brief.today_tasks);
+        }
+        if (Array.isArray(brief.today_entries) || Array.isArray(brief.yesterday_entries)) {
+          const fresh = [...(brief.today_entries || []), ...(brief.yesterday_entries || [])];
+          setEntries30(prev => {
+            const byId = new Map(prev.map(e => [e.id, e]));
+            fresh.forEach(e => byId.set(e.id, e));
+            return [...byId.values()];
+          });
+        }
+      } catch {
+        // Keep cached SQLite tasks if brief request fails
+      }
+    }
+  };
+
+  const projectsById = useMemo(
+    () => new Map(projects.map(p => [p.id, p.name])),
+    [projects]
+  );
+
+  const projectOptions = useMemo(
+    () => [
+      { value: ALL_PROJECTS_ID, label: 'All Projects' },
+      ...projects.map(p => ({ value: p.id, label: p.name })),
+    ],
+    [projects]
+  );
+
+  const focusPickerOptions = useMemo(
+    () => buildTaskPickerOptions(tasks, openIssues, selectedProjectId, projectsById),
+    [tasks, openIssues, selectedProjectId, projectsById]
+  );
 
   useEffect(() => {
     if (!isFocused) return;
@@ -120,7 +209,11 @@ export default function DailyWorkspaceScreen() {
   };
 
   const filteredTasks = useMemo(() => {
-    const byMode = tasks.filter(t => {
+    const byProject =
+      selectedProjectId && selectedProjectId !== ALL_PROJECTS_ID
+        ? tasks.filter(t => t.project_id === selectedProjectId)
+        : tasks;
+    const byMode = byProject.filter(t => {
       if (taskFilter === 'progress') return isInProgressStatus(t.status) && !isFeedbackStatus(t.status);
       if (taskFilter === 'pinned') return Boolean(t.is_pinned);
       return true;
@@ -131,7 +224,7 @@ export default function DailyWorkspaceScreen() {
     const q = searchQuery.trim().toLowerCase();
     if (!q) return sorted;
     return sorted.filter(t => `#${t.id} ${t.subject} ${t.status || ''}`.toLowerCase().includes(q));
-  }, [tasks, taskFilter, searchQuery]);
+  }, [tasks, selectedProjectId, taskFilter, searchQuery]);
 
   const statusOptions = useMemo(
     () => statuses.map(s => ({ value: s.id, label: s.name })),
@@ -243,7 +336,12 @@ export default function DailyWorkspaceScreen() {
             label="+ Quick Task"
             size="sm"
             variant="ghost"
-            onPress={() => router.push('/(tabs)/quick-task')}
+            onPress={() =>
+              router.push({
+                pathname: '/(tabs)/quick-task',
+                params: selectedProjectId > 0 ? { project_id: String(selectedProjectId) } : {},
+              })
+            }
             style={{ flex: 1 }}
           />
           <Button
@@ -254,6 +352,51 @@ export default function DailyWorkspaceScreen() {
             style={{ flex: 1 }}
           />
         </View>
+
+        {/* Project Filter Dropdown */}
+        {projects.length > 0 ? (
+          <Card>
+            <View style={styles.cardBody}>
+              <SelectField
+                label="Project"
+                value={selectedProjectId}
+                options={projectOptions}
+                onChange={handleProjectChange}
+              />
+            </View>
+          </Card>
+        ) : null}
+
+        {/* Focus Task Picker (keeps running task across project switches) */}
+        <Card>
+          <CardHeader
+            title="Focus Session"
+            subtitle={focusRunning ? 'Running — project switch keeps this task' : 'Search your tasks or any open task'}
+            right={
+              focusTaskId ? (
+                <Button
+                  label={focusRunning ? 'Pause' : 'Focus'}
+                  size="sm"
+                  variant={focusRunning ? 'ghost' : 'primary'}
+                  onPress={() => setFocusRunning(r => !r)}
+                />
+              ) : null
+            }
+          />
+          <View style={styles.cardBody}>
+            <SearchableTaskPicker
+              selectedId={focusTaskId}
+              selectedLabel={focusTaskLabel || undefined}
+              options={focusPickerOptions}
+              loading={loadingOpenIssues}
+              onSelect={item => {
+                setFocusTaskId(item.id);
+                setFocusTaskLabel(`#${item.id}${item.project ? ` · ${item.project}` : ''} · ${item.subject} (${item.status})`);
+                setFocusRunning(false);
+              }}
+            />
+          </View>
+        </Card>
 
         {/* Active Task Queue */}
         <Card>
@@ -580,6 +723,10 @@ export default function DailyWorkspaceScreen() {
         initialDate={logModalDate}
         initialHours={logModalHours}
         todayHours={todayHoursTotal}
+        selectedProjectId={selectedProjectId}
+        projectsById={projectsById}
+        openIssues={openIssues}
+        loadingOpenIssues={loadingOpenIssues}
         onClose={() => setLogModalOpen(false)}
         onSuccess={loadFromSqlite}
       />

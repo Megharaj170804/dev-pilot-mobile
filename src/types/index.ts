@@ -88,6 +88,11 @@ export interface TrackerNode {
   steps_for_implementation?: string;
 }
 
+export interface EodSyncResult {
+  added: boolean;
+  error?: string;
+}
+
 export interface TimeEntryRecord {
   id: number;
   local_id?: string | null;
@@ -100,6 +105,50 @@ export interface TimeEntryRecord {
   comments: string;
   spent_on: string;
   pending_sync?: boolean;
+  eod?: EodSyncResult;
+}
+
+export interface OpenIssueItem {
+  id: number;
+  subject: string;
+  project: string;
+  project_id: number;
+  tracker: string;
+  status: string;
+  priority: string;
+}
+
+export interface SplitTimeRow {
+  subject: string;
+  comment: string;
+  hours: string;
+  date: string;
+  done?: boolean;
+  subtaskId?: number | null;
+  error?: string | null;
+  eodError?: string | null;
+}
+
+export interface SplitTimeInfoResponse {
+  pr_url: string | null;
+  logged_by_day: Record<string, number>;
+}
+
+export interface SplitTimeLogResultItem {
+  subtask_id: number | null;
+  logged: boolean;
+  error: string | null;
+  eod_error: string | null;
+}
+
+export interface PinnedIssueItem {
+  id: number;
+  subject: string;
+  tracker: string;
+  status: string;
+  is_closed: boolean;
+  spent_hours: number;
+  project_id: number;
 }
 
 export interface AuditDay {

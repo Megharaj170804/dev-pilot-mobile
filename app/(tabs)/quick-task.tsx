@@ -21,6 +21,7 @@ import {
   CalendarRepo,
   HistoryRepo,
   IssuesRepo,
+  MetaRepo,
   ReferenceRepo,
 } from '../../src/db/repositories';
 import { toDateString } from '../../src/domain/redmineUtils';
@@ -41,7 +42,7 @@ import type {
 export default function QuickTaskScreen() {
   const router = useRouter();
   const isFocused = useIsFocused();
-  const params = useLocalSearchParams<{ context?: string; hours?: string }>();
+  const params = useLocalSearchParams<{ context?: string; hours?: string; project_id?: string }>();
   const { palette, config, isOnline, syncVersion, showToast } = useApp();
   const lastSyncVersionRef = useRef(-1);
   const idsRef = useRef<{ projectId: number | null; assigneeId: number | null; activityId: number | null }>({
@@ -87,12 +88,13 @@ export default function QuickTaskScreen() {
   idsRef.current.activityId = activityId;
 
   const loadData = useCallback(async () => {
-    const [cachedMe, cachedProjects, cachedActs, cachedHist, calEvents] = await Promise.all([
+    const [cachedMe, cachedProjects, cachedActs, cachedHist, calEvents, savedPidRaw] = await Promise.all([
       ReferenceRepo.getMe(),
       ReferenceRepo.getProjects(),
       ReferenceRepo.getActivities(),
       HistoryRepo.list(50),
       CalendarRepo.getByDate(dateStr),
+      MetaRepo.get('active_project_id'),
     ]);
     setMe(cachedMe);
     setProjects(cachedProjects);
@@ -100,7 +102,15 @@ export default function QuickTaskScreen() {
     setEvents(calEvents);
     setRecentQuick(cachedHist.filter(h => h.quick_task).slice(0, 6));
 
-    const pid = idsRef.current.projectId || cachedMe?.default_project_id || cachedProjects[0]?.id || null;
+    const paramPid = Number(params.project_id) || 0;
+    const savedPid = Number(savedPidRaw) || 0;
+    const pid =
+      idsRef.current.projectId ||
+      (paramPid > 0 ? paramPid : 0) ||
+      (savedPid > 0 ? savedPid : 0) ||
+      cachedMe?.default_project_id ||
+      cachedProjects[0]?.id ||
+      null;
     if (pid && !idsRef.current.projectId) {
       idsRef.current.projectId = pid;
       setProjectId(pid);
@@ -142,7 +152,12 @@ export default function QuickTaskScreen() {
       setHoursStr(params.hours);
       setLoggedHoursStr(params.hours);
     }
-  }, [params.context, params.hours]);
+    const paramPid = Number(params.project_id);
+    if (paramPid > 0) {
+      idsRef.current.projectId = paramPid;
+      setProjectId(paramPid);
+    }
+  }, [params.context, params.hours, params.project_id]);
 
   const handleDraft = async () => {
     if (!context.trim()) {

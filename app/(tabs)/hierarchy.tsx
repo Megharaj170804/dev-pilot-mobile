@@ -29,9 +29,11 @@ import {
 import { toDateString } from '../../src/domain/redmineUtils';
 import { computeWeeklyTimeSummary, weekStartOf } from '../../src/domain/standupFormatter';
 import { SyncEngine } from '../../src/services/syncEngine';
+import { RedmineClient } from '../../src/services/redmineClient';
 import type {
   ActivityFeedItem,
   IssueStatus,
+  PinnedIssueItem,
   ProjectRecord,
   TimeActivity,
   TimeEntryRecord,
@@ -94,6 +96,8 @@ export default function WorkHierarchyScreen() {
   const [activities, setActivities] = useState<TimeActivity[]>([]);
   const [weekEntries, setWeekEntries] = useState<TimeEntryRecord[]>([]);
   const [feed, setFeed] = useState<ActivityFeedItem[]>([]);
+  const [pinnedIssues, setPinnedIssues] = useState<PinnedIssueItem[]>([]);
+  const [selectedDayKey, setSelectedDayKey] = useState<string>(toDateString(new Date()));
 
   const [viewMode, setViewMode] = useState<ViewMode>('outline');
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('all');
@@ -140,7 +144,13 @@ export default function WorkHierarchyScreen() {
       const projectNodes = await IssuesRepo.getAll(pid);
       setNodes(projectNodes);
     }
-  }, []);
+
+    if (isOnline && config?.mode === 'server' && config.serverUrl) {
+      RedmineClient.fetchPinnedIssues(config)
+        .then(items => setPinnedIssues(items))
+        .catch(() => {});
+    }
+  }, [isOnline, config]);
 
   useEffect(() => {
     if (!isFocused) return;
@@ -215,11 +225,11 @@ export default function WorkHierarchyScreen() {
   }, [nodes]);
 
   const timeSummary = useMemo(() => computeWeeklyTimeSummary(weekEntries), [weekEntries]);
-  const ringPct = Math.min(1, timeSummary.today_hours / DAILY_TARGET_HOURS);
-  const ringOffset = RING_CIRCUMFERENCE * (1 - ringPct);
+  const todayKey = toDateString(new Date());
 
   const weekDays = useMemo(() => {
     const monday = weekStartOf(new Date());
+    const fullNames = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
     return Array.from({ length: 7 }, (_, i) => {
       const d = new Date(monday);
       d.setDate(monday.getDate() + i);
@@ -227,10 +237,39 @@ export default function WorkHierarchyScreen() {
       return {
         key,
         label: 'MTWTFSS'[i],
-        hours: timeSummary.by_day[key] || 0,
+        fullName: fullNames[i],
+        isToday: key === todayKey,
+        isFuture: key > todayKey,
+        hours: Math.round((timeSummary.by_day[key] || 0) * 100) / 100,
       };
     });
-  }, [timeSummary]);
+  }, [timeSummary, todayKey]);
+
+  const activeDay = useMemo(
+    () => weekDays.find(d => d.key === selectedDayKey && !d.isFuture) || weekDays.find(d => d.isToday) || weekDays[0],
+    [weekDays, selectedDayKey]
+  );
+  const activeDayHours = activeDay ? activeDay.hours : timeSummary.today_hours;
+  const activeDayTitle = activeDay && !activeDay.isToday ? `My Time ${activeDay.fullName}` : 'My Time Today';
+  const activeDayPct = Math.round((activeDayHours / DAILY_TARGET_HOURS) * 100);
+  const activeDayShortfall = Math.max(0, Math.round((DAILY_TARGET_HOURS - activeDayHours) * 100) / 100);
+  const ringPct = Math.min(1, activeDayHours / DAILY_TARGET_HOURS);
+  const ringOffset = RING_CIRCUMFERENCE * (1 - ringPct);
+
+  const displayPinned = useMemo<PinnedIssueItem[]>(() => {
+    if (pinnedIssues.length) return pinnedIssues;
+    return nodes
+      .filter(n => n.is_pinned && !n.is_closed)
+      .map(n => ({
+        id: n.id,
+        subject: n.subject,
+        tracker: n.tracker,
+        status: n.status || 'Open',
+        is_closed: n.is_closed,
+        spent_hours: n.spent_hours || 0,
+        project_id: n.project_id,
+      }));
+  }, [pinnedIssues, nodes]);
 
   const handleStatusChange = async (issueId: number, statusId: number) => {
     const target = statuses.find(s => s.id === statusId);
@@ -357,9 +396,71 @@ export default function WorkHierarchyScreen() {
           ))}
         </View>
 
-        {/* My Time Today Ring + 7-Day Chart */}
+        {/* Dynamic Pinned Meetings Card (hidden when empty) */}
+        {displayPinned.length > 0 ? (
+          <Card>
+            <CardHeader title="Pinned Meetings" subtitle={`${displayPinned.length} open meeting ticket(s)`} />
+            <View style={{ padding: SPACING.md, gap: SPACING.sm }}>
+              {displayPinned.map(p => (
+                <View
+                  key={p.id}
+                  style={[styles.nodeCard, { backgroundColor: palette.surface2, borderColor: palette.borderSubtle }]}
+                >
+                  <View style={styles.nodeTop}>
+                    <Badge label={p.tracker} tone="primary" />
+                    <Text style={{ color: palette.textSubtle, fontSize: 12 }}>#{p.id}</Text>
+                    <Badge label={p.status} tone="warning" />
+                  </View>
+                  <Text style={{ color: palette.text, fontWeight: '600', fontSize: 13 }} numberOfLines={2}>
+                    {p.subject}
+                  </Text>
+                  <View style={styles.nodeMeta}>
+                    <Text style={{ color: palette.textMuted, fontSize: 12 }}>
+                      {p.spent_hours || 0}h logged
+                    </Text>
+                    <Button
+                      label="Log time"
+                      size="sm"
+                      variant="ghost"
+                      onPress={() => {
+                        setLogTarget({
+                          id: p.id,
+                          project_id: p.project_id,
+                          subject: p.subject,
+                          tracker: p.tracker,
+                          status: p.status,
+                          status_id: null,
+                          is_closed: p.is_closed,
+                          done_ratio: null,
+                          priority: null,
+                          assigned_to: null,
+                          assigned_to_id: null,
+                          parent_id: null,
+                          estimated_hours: null,
+                          spent_hours: p.spent_hours,
+                          start_date: null,
+                          due_date: null,
+                          created_on: null,
+                          updated_on: null,
+                          is_mine: true,
+                          is_pinned: true,
+                        });
+                        setLogModalOpen(true);
+                      }}
+                    />
+                  </View>
+                </View>
+              ))}
+            </View>
+          </Card>
+        ) : null}
+
+        {/* My Time Today Ring + Tappable 7-Day Chart */}
         <Card>
-          <CardHeader title="My Time Today" subtitle={`${timeSummary.week_hours}h this week · 8h daily target`} />
+          <CardHeader
+            title={activeDayTitle}
+            subtitle={`${timeSummary.week_hours}h this week · ${activeDayPct}% · ${activeDayShortfall > 0 ? `${activeDayShortfall}h left` : 'Target met'}`}
+          />
           <View style={styles.timeRow}>
             <View style={styles.ringWrap}>
               <Svg width={80} height={80}>
@@ -386,15 +487,22 @@ export default function WorkHierarchyScreen() {
                 />
               </Svg>
               <View style={styles.ringCenter}>
-                <Text style={{ color: palette.text, fontWeight: '700', fontSize: 14 }}>{timeSummary.today_hours}h</Text>
+                <Text style={{ color: palette.text, fontWeight: '700', fontSize: 13 }}>{activeDayHours}h</Text>
+                <Text style={{ color: palette.textMuted, fontSize: 9 }}>{activeDayPct}%</Text>
               </View>
             </View>
 
             <View style={styles.weekChart}>
               {weekDays.map(d => {
                 const barH = Math.max(4, Math.min(48, (d.hours / Math.max(DAILY_TARGET_HOURS, d.hours)) * 48));
+                const isSelected = activeDay?.key === d.key;
                 return (
-                  <View key={d.key} style={styles.weekCol}>
+                  <Pressable
+                    key={d.key}
+                    disabled={d.isFuture}
+                    onPress={() => setSelectedDayKey(d.key)}
+                    style={[styles.weekCol, d.isFuture && { opacity: 0.35 }]}
+                  >
                     <View
                       style={[
                         styles.weekBar,
@@ -406,11 +514,21 @@ export default function WorkHierarchyScreen() {
                               : d.hours > 0
                                 ? palette.primary
                                 : palette.surface3,
+                          borderWidth: isSelected ? 2 : 0,
+                          borderColor: palette.primaryInk,
                         },
                       ]}
                     />
-                    <Text style={{ color: palette.textMuted, fontSize: 10 }}>{d.label}</Text>
-                  </View>
+                    <Text
+                      style={{
+                        color: isSelected ? palette.primaryInk : palette.textMuted,
+                        fontSize: 10,
+                        fontWeight: isSelected ? '900' : '600',
+                      }}
+                    >
+                      {d.label}
+                    </Text>
+                  </Pressable>
                 );
               })}
             </View>

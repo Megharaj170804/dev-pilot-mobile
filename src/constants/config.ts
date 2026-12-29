@@ -1,11 +1,18 @@
 export const DEFAULT_REDMINE_URL = 'https://tracker.tekdi.net';
 export const DEFAULT_SERVER_URL = 'http://localhost:3333';
 export const DEFAULT_PROJECT_ID = 1482;
+export const ALL_PROJECTS_ID = 0;
 export const DEFAULT_TRACKER_ID = 2;
 export const DEFAULT_VERSION_ID = 5094;
 export const DEFAULT_PINNED_ISSUE_IDS = [258191];
 
 export const DAILY_TARGET_HOURS = 8;
+export const SPLIT_ABOVE_HOURS = 3;
+export const SPLIT_MAX_ROWS = 10;
+export const SPLIT_HOURS_STEP = 0.25;
+export const SPLIT_SUM_EPSILON = 0.001;
+export const SEARCH_PICKER_MAX_RESULTS = 100;
+export const OPEN_ISSUES_CACHE_TTL_MS = 5 * 60 * 1000;
 export const AUDIT_LOOKBACK_DAYS = 30;
 export const DAILY_BRIEF_LOOKBACK_DAYS = 1;
 export const MAX_REDMINE_SUBJECT_CHARS = 255;

@@ -4,6 +4,7 @@ import {
   DEFAULT_TRACKER_ID,
   DEFAULT_VERSION_ID,
   HTTP_TIMEOUT_MS,
+  OPEN_ISSUES_CACHE_TTL_MS,
   REDMINE_ID_BATCH_SIZE,
   REDMINE_PAGE_SIZE,
   REDMINE_PRIORITY_MAP,
@@ -20,10 +21,15 @@ import type {
   AppConfig,
   CalendarEvent,
   EodSheetData,
+  EodSyncResult,
   GoogleIntegrationsStatus,
   IssueStatus,
+  OpenIssueItem,
+  PinnedIssueItem,
   ProjectMember,
   RedmineUser,
+  SplitTimeInfoResponse,
+  SplitTimeLogResultItem,
   TargetVersion,
   TimeActivity,
   TimeEntryRecord,
@@ -167,6 +173,8 @@ async function fetchAllRedminePages<T>(cfg: AppConfig, path: string, key: string
   rest.forEach(p => items.push(...((p[key] as T[]) || [])));
   return items;
 }
+
+let openIssuesCache: { at: number; items: OpenIssueItem[] } | null = null;
 
 export const RedmineClient = {
   async fetchMe(cfg: AppConfig): Promise<RedmineUser> {
@@ -415,7 +423,15 @@ export const RedmineClient = {
   ): Promise<TimeEntryRecord> {
     if (cfg.mode === 'server') {
       const res = await requestJson<{
-        time_entry: { id: number; issue?: { id: number }; hours: number; activity?: { id: number; name: string }; comments: string; spent_on: string };
+        time_entry: {
+          id: number;
+          issue?: { id: number };
+          hours: number;
+          activity?: { id: number; name: string };
+          comments: string;
+          spent_on: string;
+          eod?: EodSyncResult;
+        };
       }>(`${cfg.serverUrl}/api/log-time`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -432,6 +448,7 @@ export const RedmineClient = {
         activity: te.activity?.name || '',
         comments: payload.comments,
         spent_on: payload.spent_on,
+        eod: te.eod,
       };
     }
 
@@ -739,6 +756,101 @@ export const RedmineClient = {
       body: JSON.stringify({ gid, values }),
     });
     return res.row;
+  },
+
+  async fetchOpenIssues(cfg: AppConfig, force = false): Promise<OpenIssueItem[]> {
+    if (cfg.mode !== 'server' || !cfg.serverUrl) return [];
+    if (!force && openIssuesCache && Date.now() - openIssuesCache.at < OPEN_ISSUES_CACHE_TTL_MS) {
+      return openIssuesCache.items;
+    }
+    const res = await requestJson<{ issues?: OpenIssueItem[] }>(`${cfg.serverUrl}/api/open-issues`);
+    const items = res.issues || [];
+    openIssuesCache = { at: Date.now(), items };
+    return items;
+  },
+
+  async fetchIssueLookup(
+    cfg: AppConfig,
+    issueId: number
+  ): Promise<{ id: number; subject?: string; project_id?: number; project_name?: string } | null> {
+    if (cfg.mode === 'server' && cfg.serverUrl) {
+      return requestJson<{ id: number; subject?: string; project_id?: number; project_name?: string }>(
+        `${cfg.serverUrl}/api/issue-lookup?id=${encodeURIComponent(String(issueId))}`
+      ).catch(() => null);
+    }
+    if (!cfg.redmineApiKey) return null;
+    const data = await redmineGet<{ issue?: { id: number; subject?: string; project?: { id: number; name: string } } }>(
+      cfg,
+      `/issues/${issueId}.json`
+    ).catch(() => null);
+    if (!data?.issue) return null;
+    return {
+      id: data.issue.id,
+      subject: data.issue.subject,
+      project_id: data.issue.project?.id,
+      project_name: data.issue.project?.name,
+    };
+  },
+
+  async fetchDailyBrief(
+    cfg: AppConfig,
+    projectId?: number
+  ): Promise<{
+    today_tasks?: TrackerNode[];
+    today_entries?: TimeEntryRecord[];
+    yesterday_entries?: TimeEntryRecord[];
+  } | null> {
+    if (cfg.mode !== 'server' || !cfg.serverUrl) return null;
+    const qs = projectId !== undefined ? `?project_id=${encodeURIComponent(String(projectId))}` : '';
+    return requestJson<{
+      today_tasks?: TrackerNode[];
+      today_entries?: TimeEntryRecord[];
+      yesterday_entries?: TimeEntryRecord[];
+    }>(`${cfg.serverUrl}/api/daily-brief${qs}`);
+  },
+
+  async fetchPinnedIssues(cfg: AppConfig): Promise<PinnedIssueItem[]> {
+    if (cfg.mode !== 'server' || !cfg.serverUrl) return [];
+    const res = await requestJson<{ issues?: PinnedIssueItem[] }>(`${cfg.serverUrl}/api/pinned-issues`);
+    return res.issues || [];
+  },
+
+  async fetchSplitTimeInfo(cfg: AppConfig, issueId: number): Promise<SplitTimeInfoResponse> {
+    if (cfg.mode !== 'server' || !cfg.serverUrl) {
+      return { pr_url: null, logged_by_day: {} };
+    }
+    return requestJson<SplitTimeInfoResponse>(
+      `${cfg.serverUrl}/api/split-time/info?issue_id=${encodeURIComponent(String(issueId))}`
+    );
+  },
+
+  async proposeSplitTime(
+    cfg: AppConfig,
+    payload: { pr_url: string; hours: number; date: string }
+  ): Promise<{ rows: Array<{ subject: string; comment: string; hours: number; date: string }> }> {
+    return requestJson<{ rows: Array<{ subject: string; comment: string; hours: number; date: string }> }>(
+      `${cfg.serverUrl}/api/split-time/propose`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      }
+    );
+  },
+
+  async logSplitTime(
+    cfg: AppConfig,
+    payload: {
+      issue_id: number;
+      activity_id: number;
+      rows: Array<{ subject: string; comment: string; hours: number; date: string }>;
+    }
+  ): Promise<{ results: SplitTimeLogResultItem[] }> {
+    return requestJson<{ results: SplitTimeLogResultItem[] }>(`${cfg.serverUrl}/api/split-time/log`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
   },
 
   async deleteSheetRow(cfg: AppConfig, gid: string, row: number): Promise<void> {

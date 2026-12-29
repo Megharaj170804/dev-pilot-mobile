@@ -17,6 +17,7 @@ import {
 import { toDateString } from '../domain/redmineUtils';
 import type {
   ActivityFeedItem,
+  EodSyncResult,
   IssueStatus,
   SyncQueueItem,
   TimeEntryRecord,
@@ -275,7 +276,7 @@ export const SyncEngine = {
       spent_on: string;
     },
     online: boolean
-  ): Promise<{ queued: boolean; entry: TimeEntryRecord }> {
+  ): Promise<{ queued: boolean; entry: TimeEntryRecord; eod?: EodSyncResult }> {
     const localEntry = await TimeEntriesRepo.insertLocal({
       issue_id: payload.issue_id,
       issue_subject: payload.issue_subject,
@@ -312,7 +313,7 @@ export const SyncEngine = {
         activity: payload.activity_name || confirmed.activity,
       });
       notifySyncListeners();
-      return { queued: false, entry: confirmed };
+      return { queued: false, entry: confirmed, eod: confirmed.eod };
     } catch (err) {
       if (err instanceof HttpApiError && err.isNetwork) {
         await SyncQueueRepo.enqueue('LOG_TIME', payload, String(localEntry.id));
