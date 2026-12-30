@@ -827,8 +827,28 @@ export const RedmineClient = {
   async proposeSplitTime(
     cfg: AppConfig,
     payload: { pr_url: string; hours: number; date: string }
-  ): Promise<{ rows: Array<{ subject: string; comment: string; hours: number; date: string }> }> {
-    return requestJson<{ rows: Array<{ subject: string; comment: string; hours: number; date: string }> }>(
+  ): Promise<{
+    rows: Array<{
+      subject: string;
+      comment: string;
+      description?: string;
+      acceptance_criteria?: string;
+      steps_for_implementation?: string;
+      hours: number;
+      date: string;
+    }>;
+  }> {
+    return requestJson<{
+      rows: Array<{
+        subject: string;
+        comment: string;
+        description?: string;
+        acceptance_criteria?: string;
+        steps_for_implementation?: string;
+        hours: number;
+        date: string;
+      }>;
+    }>(
       `${cfg.serverUrl}/api/split-time/propose`,
       {
         method: 'POST',
@@ -843,7 +863,15 @@ export const RedmineClient = {
     payload: {
       issue_id: number;
       activity_id: number;
-      rows: Array<{ subject: string; comment: string; hours: number; date: string }>;
+      rows: Array<{
+        subject: string;
+        comment: string;
+        description?: string;
+        acceptance_criteria?: string;
+        steps_for_implementation?: string;
+        hours: number;
+        date: string;
+      }>;
     }
   ): Promise<{ results: SplitTimeLogResultItem[] }> {
     return requestJson<{ results: SplitTimeLogResultItem[] }>(`${cfg.serverUrl}/api/split-time/log`, {

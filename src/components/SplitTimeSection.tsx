@@ -171,6 +171,9 @@ export function SplitTimeSection({
         (res.rows || []).slice(0, SPLIT_MAX_ROWS).map(r => ({
           subject: r.subject || '',
           comment: r.comment || '',
+          description: r.description || '',
+          acceptance_criteria: r.acceptance_criteria || '',
+          steps_for_implementation: r.steps_for_implementation || '',
           hours: String(r.hours || SPLIT_HOURS_STEP),
           date: r.date || defaultDate || today,
         }))
@@ -192,13 +195,24 @@ export function SplitTimeSection({
       return;
     }
     const pendingIndices: number[] = [];
-    const payloadRows: Array<{ subject: string; comment: string; hours: number; date: string }> = [];
+    const payloadRows: Array<{
+      subject: string;
+      comment: string;
+      description?: string;
+      acceptance_criteria?: string;
+      steps_for_implementation?: string;
+      hours: number;
+      date: string;
+    }> = [];
     rows.forEach((r, idx) => {
       if (r.done) return;
       pendingIndices.push(idx);
       payloadRows.push({
         subject: r.subject.trim(),
         comment: r.comment.trim() || r.subject.trim(),
+        description: r.description,
+        acceptance_criteria: r.acceptance_criteria,
+        steps_for_implementation: r.steps_for_implementation,
         hours: Number(r.hours),
         date: r.date,
       });

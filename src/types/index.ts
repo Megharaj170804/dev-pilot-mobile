@@ -121,6 +121,9 @@ export interface OpenIssueItem {
 export interface SplitTimeRow {
   subject: string;
   comment: string;
+  description?: string;
+  acceptance_criteria?: string;
+  steps_for_implementation?: string;
   hours: string;
   date: string;
   done?: boolean;
